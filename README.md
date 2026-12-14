@@ -184,7 +184,7 @@ Musl Linux (such as Alpine) has no release build. See the [full compatibility ta
 | [Bambu Lab printers](docs/BAMBU.md) | Connecting Bambu Lab printers on your network and the Bambu Lab printer widget |
 | [OctoPrint printers](docs/OCTOPRINT.md) | OctoPi and other OctoPrint servers, and the OctoPrint printer widget |
 | [Website status](docs/WEBSITES.md) | Checking your websites from the computer, the Website status widget and the "a website is down" rule |
-| [NANDI AI](docs/NANDI.md) | Showing a NANDI AI installation's server status in a Pushed value widget |
+| [NANDI AI](docs/NANDI.md) | Showing a NANDI AI installation's server status and WHM accounts in Pushed value widgets |
 | [Steam widgets](docs/STEAM.md) | Steam friends and friend activity, and the Steam Web API key |
 | [GitHub Copilot CLI](docs/COPILOT-CLI.md) | A Copilot CLI session's state on the panel, through its hooks and the webhook API |
 | [QNAP NAS](docs/QNAP.md) | Running the agent in Container Station |

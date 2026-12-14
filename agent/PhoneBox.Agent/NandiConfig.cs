@@ -5,14 +5,18 @@ namespace PhoneBox.Agent;
 
 /// <summary>
 /// NANDI AI (Settings › General › NANDI AI): the server status of a NANDI installation, read from its status address
-/// with a bearer key and shown by a Pushed value widget with the key <see cref="PushKey"/>. Off by default. The address
-/// and the key stay on this computer: the key is write-only for the settings page, never logged and never sent to the
-/// phone, and it is only ever sent to the address it was saved with.
+/// with a bearer key and shown by a Pushed value widget with the key <see cref="PushKey"/>, and the hosting accounts of
+/// Pabitra ERP's WHM list, read from the address next to it (<see cref="WhmUrl"/>) with the same key and shown by a
+/// Pushed value widget with the key <see cref="WhmPushKey"/>. Off by default. The address and the key stay on this
+/// computer: the key is write-only for the settings page, never logged and never sent to the phone, and it is only ever
+/// sent to the address it was saved with and the WHM address beside it on the same NANDI.
 /// </summary>
 public sealed class NandiConfig
 {
     /// <summary>The pushed value the status goes to; a Pushed value widget with this key shows it.</summary>
     public const string PushKey = "nandi";
+    /// <summary>The pushed value the WHM accounts go to; a Pushed value widget with this key shows them.</summary>
+    public const string WhmPushKey = "nandi_whm";
     public const int DefaultEverySec = 120, MinEverySec = 60, MaxEverySec = 3600;
     internal const int MaxUrl = 2048, MaxToken = 512;
 
@@ -36,6 +40,19 @@ public sealed class NandiConfig
         var token = c.Token?.Trim();
         c.Token = string.IsNullOrEmpty(token) || token.Length > MaxToken || token.Any(char.IsControl) ? null : token;
         return c;
+    }
+
+    /// <summary>
+    /// NANDI's WHM accounts address: the status address with its last part replaced by "whm", on the same host, so
+    /// https://nandi.example.com/api/status/servers gives https://nandi.example.com/api/status/whm. Null without a usable
+    /// status address.
+    /// </summary>
+    internal static string? WhmUrl(string? statusUrl)
+    {
+        if (CleanUrl(statusUrl) is not { } url || !Uri.TryCreate(url, UriKind.Absolute, out var uri)) return null;
+        var path = uri.AbsolutePath.TrimEnd('/');
+        var whm = new UriBuilder(uri) { Path = path[..(path.LastIndexOf('/') + 1)] + "whm", Query = "", Fragment = "" }.Uri;
+        return whm.Host == uri.Host && whm.Scheme == Uri.UriSchemeHttps ? whm.AbsoluteUri : null;
     }
 
     /// <summary>The error a save shows for an address that cannot be used, so it is not dropped silently; null when it is fine.</summary>

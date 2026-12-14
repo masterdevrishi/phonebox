@@ -844,7 +844,7 @@ app.MapGet("/api/websites", (WebsiteMonitor sites, ConfigStore cfg) =>
 app.MapPost("/api/websites/test", async (WebsiteSite body, CancellationToken ct) =>
     Results.Json(await WebsiteMonitor.TestAsync(body, ct)));
 // Settings › General › NANDI AI: how the last read went (local only: not on the Wi-Fi allow-list). Never the address or the key;
-// the status itself reaches the phone as the pushed value "nandi".
+// the status itself reaches the phone as the pushed value "nandi", the WHM accounts as "nandi_whm" (their read under "whm").
 app.MapGet("/api/nandi", (NandiMonitor nandi) => Results.Json(nandi.Status));
 app.MapPost("/api/mqtt/test", async (MqttConfig body, ConfigStore cfg, CancellationToken ct) =>
     Results.Json(await MqttConnection.TestAsync(MqttConfig.ForTest(body, cfg.Get().Mqtt), ct)));

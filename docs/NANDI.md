@@ -28,9 +28,22 @@ address with NANDI's status key, every two minutes by default, only while the wi
 The settings card says when NANDI was last read or what went wrong. On the phone the widget says **Key refused** when
 NANDI does not accept the key, and **Unreachable** when NANDI cannot be reached twice in a row.
 
+## WHM accounts
+
+A second **Pushed value** widget with the key `nandi_whm` shows the hosting accounts of Pabitra ERP's WHM list, as
+NANDI reads them from the ERP: one line per domain with the disk used against its quota and the renewal date. Renewal
+passed or disk at 90 % show red; suspended accounts, renewals within 7 days or disk at 80 % show amber; those come
+first. The heading counts active and suspended accounts and says when the ERP last synced from WHM.
+
+There is nothing more to set up: the agent reads `https://<your NANDI address>/api/status/whm`, the address next to the
+status address, with the same key, and only while a widget (or a rule) uses `nandi_whm`. It needs a NANDI that has that
+address; an older one makes the widget say **Unreachable** with "NANDI answered with an error. Is NANDI up to date?".
+The figures are as fresh as the last *Sync from server* in the ERP (*Hosting › WHM accounts*).
+
 ## What leaves the computer
 
-- The key goes only to the status address it was saved with, in an `Authorization: Bearer` header. Redirects are not
+- The key goes only to the status address it was saved with, and the WHM address beside it on the same NANDI, in an
+  `Authorization: Bearer` header. Redirects are not
   followed, and a save that changes the address without a new key drops the saved key.
 - The key is write-only: the settings page never gets it back, and it is never logged or sent to the phone.
 - The phone gets only what the widget shows: a title, a value, a colour and up to 30 lines of label and value. NANDI's
@@ -38,5 +51,5 @@ NANDI does not accept the key, and **Unreachable** when NANDI cannot be reached 
 
 ## A rule on NANDI
 
-The **a value is pushed** rule condition works with the key `nandi` too (for example, a notification when the status
-changes). Such a rule also keeps NANDI being read when no widget shows it.
+The **a value is pushed** rule condition works with the keys `nandi` and `nandi_whm` too (for example, a notification when the status
+changes). Such a rule also keeps that key being read when no widget shows it.
