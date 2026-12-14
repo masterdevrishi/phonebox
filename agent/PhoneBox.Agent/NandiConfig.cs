@@ -1,0 +1,71 @@
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+
+namespace PhoneBox.Agent;
+
+/// <summary>
+/// NANDI AI (Settings › General › NANDI AI): the server status of a NANDI installation, read from its status address
+/// with a bearer key and shown by a Pushed value widget with the key <see cref="PushKey"/>. Off by default. The address
+/// and the key stay on this computer: the key is write-only for the settings page, never logged and never sent to the
+/// phone, and it is only ever sent to the address it was saved with.
+/// </summary>
+public sealed class NandiConfig
+{
+    /// <summary>The pushed value the status goes to; a Pushed value widget with this key shows it.</summary>
+    public const string PushKey = "nandi";
+    public const int DefaultEverySec = 120, MinEverySec = 60, MaxEverySec = 3600;
+    internal const int MaxUrl = 2048, MaxToken = 512;
+
+    /// <summary>Only <c>true</c> turns it on; any other value a hand edit leaves turns it off.</summary>
+    [JsonConverter(typeof(OptInBoolJsonConverter))]
+    public bool Enabled { get; set; }
+    /// <summary>The status address, such as https://nandi.example.com/api/status/servers. Only https.</summary>
+    public string? Url { get; set; }
+    /// <summary>NANDI's status key (NANDI_STATUS_TOKEN in its .env). The settings page may write it but never reads it.</summary>
+    public string? Token { get; set; }
+    /// <summary>Seconds between two reads, 120 by default and never less than 60 (NANDI keeps its own result for a minute).</summary>
+    public int EverySec { get; set; } = DefaultEverySec;
+
+    [JsonIgnore] public bool Configured => Enabled && Url is not null && !string.IsNullOrEmpty(Token);
+
+    internal static NandiConfig Normalized(NandiConfig? c)
+    {
+        c ??= new();
+        c.EverySec = c.EverySec <= 0 ? DefaultEverySec : Math.Clamp(c.EverySec, MinEverySec, MaxEverySec);
+        c.Url = CleanUrl(c.Url);
+        var token = c.Token?.Trim();
+        c.Token = string.IsNullOrEmpty(token) || token.Length > MaxToken || token.Any(char.IsControl) ? null : token;
+        return c;
+    }
+
+    /// <summary>The error a save shows for an address that cannot be used, so it is not dropped silently; null when it is fine.</summary>
+    internal static string? Invalid(NandiConfig? c) =>
+        c?.Url is { } url && !string.IsNullOrWhiteSpace(url) && CleanUrl(url) is null
+            ? "The NANDI status address must be an https address, such as https://nandi.example.com/api/status/servers"
+            : null;
+
+    /// <summary>An absolute https address with a host and no user name or password in it; null for anything else.</summary>
+    internal static string? CleanUrl(string? text) =>
+        WebsiteConfig.CleanUrl(text) is { } url && url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? url : null;
+
+    /// <summary>The settings page's copy: "tokenSet" instead of the key, as for the Slack token.</summary>
+    internal static void Redact(JsonObject config)
+    {
+        if (config["nandi"] is not JsonObject nandi) return;
+        var set = nandi["token"] is JsonValue v && v.TryGetValue<string>(out var k) && k.Length > 0;
+        nandi.Remove("token");
+        nandi["tokenSet"] = set;
+    }
+
+    /// <summary>
+    /// A save without a key (the page never had it) keeps the stored one, but only for the address it was saved with, so a
+    /// save that changes the address cannot have the key sent somewhere else; "" clears it.
+    /// </summary>
+    internal static bool KeepToken(AgentConfig? proposed, NandiConfig stored)
+    {
+        if (proposed?.Nandi is not { Token: null } nandi || string.IsNullOrEmpty(stored.Token)) return false;
+        if (!SettingsSecrets.SameAddress(nandi.Url, stored.Url)) return false;
+        nandi.Token = stored.Token;
+        return true;
+    }
+}

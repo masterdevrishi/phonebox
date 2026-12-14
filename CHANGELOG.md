@@ -10,6 +10,11 @@ or, when it is down, its status code and why. Add it from the page editor's cata
   plain GET, only while a Website status widget or an enabled **a website is down** rule uses them, every 60 s by default
   (at least 30 s). No cookies, at most 3 redirects, the certificate always checked. The phone gets the names and results,
   never the addresses. The widget can hide itself while every site it shows is up. See docs/WEBSITES.md.
+- NANDI AI server status: with a status address and key set in Settings › General › NANDI AI, the agent reads a NANDI
+  AI installation's server status (each server up or down, its response time and certificate, and NANDI's critical
+  problems and warnings) into the pushed value `nandi`, shown by a Pushed value widget with that key. Read only while
+  such a widget or an enabled rule on the key is in use, every 120 s by default (at least 60 s), https only, without
+  following redirects. The key is write-only and never reaches the phone or the log. See docs/NANDI.md.
 - Phone app updates over Wi-Fi: on a phone that isn't on USB (one whose port only charges, say), the update notice
   reads "tap to update". A tap gets the new app from the computer over the paired link and hands it to Android's
   installer, which asks to confirm. The agent serves only the latest release's APK, verified against its SHA256SUMS,
