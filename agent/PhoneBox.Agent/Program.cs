@@ -159,6 +159,7 @@ AddMonitor<GitHubStars>(builder.Services);
 AddMonitor<BambuMonitor>(builder.Services);
 AddMonitor<OctoPrintMonitor>(builder.Services);
 AddMonitor<WebsiteMonitor>(builder.Services);
+AddMonitor<NandiMonitor>(builder.Services);
 builder.Services.AddSingleton<SteamLibrary>();
 // covers from the Steam store for the games found outside Steam: asked only while a widget's option is on (checked per request)
 builder.Services.AddSingleton(sp => new GameCovers(sp.GetRequiredService<ILogger<GameCovers>>(),
@@ -461,6 +462,7 @@ app.MapGet("/api/settings", (HttpRequest req, ConfigStore cfg, HttpResponse res)
     KlipperConfig.Redact(settings); // and each Klipper printer's API key: "apiKeySet" instead
     BambuConfig.Redact(settings); // and each Bambu printer's access code: "accessCodeSet" instead
     OctoPrintConfig.Redact(settings); // and each OctoPrint printer's API key: "apiKeySet" instead
+    NandiConfig.Redact(settings); // and the NANDI status key: "tokenSet" instead
     res.Headers["X-Config-Version"] = cfg.Version.ToString();
     return Results.Text(settings.ToJsonString(ConfigStore.WriteOpts), "application/json; charset=utf-8");
 });
@@ -490,6 +492,8 @@ app.MapPut("/api/settings", async (HttpRequest req, ConfigStore cfg, ControlDeck
     // a typed site that cannot be used must not be dropped on save: report it while the user can still fix it
     if (WebsiteConfig.Invalid(proposed?.Websites) is { } siteError)
         return Results.BadRequest(new { error = siteError });
+    if (NandiConfig.Invalid(proposed?.Nandi) is { } nandiError)
+        return Results.BadRequest(new { error = nandiError });
     if (proposed?.Steam is { } steam)
     {
         steam.SteamId = string.IsNullOrWhiteSpace(steam.SteamId) ? null : steam.SteamId.Trim();
@@ -839,6 +843,9 @@ app.MapGet("/api/websites", (WebsiteMonitor sites, ConfigStore cfg) =>
 });
 app.MapPost("/api/websites/test", async (WebsiteSite body, CancellationToken ct) =>
     Results.Json(await WebsiteMonitor.TestAsync(body, ct)));
+// Settings › General › NANDI AI: how the last read went (local only: not on the Wi-Fi allow-list). Never the address or the key;
+// the status itself reaches the phone as the pushed value "nandi".
+app.MapGet("/api/nandi", (NandiMonitor nandi) => Results.Json(nandi.Status));
 app.MapPost("/api/mqtt/test", async (MqttConfig body, ConfigStore cfg, CancellationToken ct) =>
     Results.Json(await MqttConnection.TestAsync(MqttConfig.ForTest(body, cfg.Get().Mqtt), ct)));
 

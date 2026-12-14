@@ -873,6 +873,19 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
         <button class="btn sm" id="websitesAdd" data-i18n="s.websites.add">＋ Add a site</button>
       </div>
 
+      <div class="card" data-status="nandi.enabled" data-area="connections" id="nandiCard">
+        <h3>NANDI AI</h3>
+        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="nandi.enabled" aria-labelledby="nandiEnabledLabel"><span></span></label> <span id="nandiEnabledLabel">Show NANDI AI's server status (for a Pushed value widget with the key nandi)</span></div>
+        <p class="hint" style="margin:0 0 12px">Reads your NANDI installation's status address with its status key (NANDI_STATUS_TOKEN in NANDI's .env), only while a Pushed value widget with the key <code>nandi</code>, or an enabled rule on that key, is on an enabled page. Only https; redirects are not followed. The key is write-only: this page never shows it again, and it never reaches the phone or the log. See docs/NANDI.md.</p>
+        <div class="grid2">
+          <div class="field"><label for="nandiUrl">Status address</label><input id="nandiUrl" type="text" data-bind="nandi.url" placeholder="https://nandi.example.com/api/status/servers" spellcheck="false" autocomplete="off"></div>
+          <div class="field"><label for="nandiToken">Status key</label><input id="nandiToken" type="password" autocomplete="new-password" spellcheck="false">
+            <button class="btn sm" id="nandiTokenRemove" hidden>Remove the saved key</button></div>
+        </div>
+        <div class="field" style="max-width:220px"><label for="nandiEvery">Read every (seconds, at least 60)</label><input id="nandiEvery" type="number" min="60" max="3600" data-bind="nandi.everySec" data-type="int"></div>
+        <p class="hint" id="nandiState" style="margin:6px 0 0"></p>
+      </div>
+
       <div class="card" data-status="obs.enabled" data-area="connections">
         <h3 data-i18n="s.obs.title">OBS Studio</h3>
         <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="obs.enabled"><span></span></label> <span data-i18n-html="s.obs.enable">Connect to OBS (for the <b>OBS</b> widget, the On air widget and rules)</span></div>
@@ -3536,6 +3549,36 @@ $('ollamaKey').oninput = () => {
   changed();
 };
 $('ollamaKeyRemove').onclick = () => { markRemoving(cfg.ollama); cfg.ollama.apiKey = ''; $('ollamaKey').value = ''; renderOllamaKey(); changed(); };
+// NANDI AI: the status key is write-only like the Ollama key ("tokenSet" instead); "Remove" sends an empty one
+function renderNandi() {
+  const saved = !!cfg.nandi.tokenSet && cfg.nandi.token !== '';
+  $('nandiToken').value = typeof cfg.nandi.token === 'string' ? cfg.nandi.token : '';
+  $('nandiToken').placeholder = saved ? '••••••••' : '';
+  $('nandiTokenRemove').hidden = !saved;
+}
+$('nandiToken').oninput = () => {
+  if ($('nandiToken').value) cfg.nandi.token = $('nandiToken').value;
+  else if (cfg.nandi.tokenSet && cfg.nandi.removing) cfg.nandi.token = '';
+  else delete cfg.nandi.token;
+  changed();
+};
+$('nandiTokenRemove').onclick = () => { markRemoving(cfg.nandi); cfg.nandi.token = ''; $('nandiToken').value = ''; renderNandi(); changed(); };
+// how the last read went (/api/nandi, local only): never the address or the key
+const NANDI_ERRORS = { auth: 'NANDI refused the key', status: 'NANDI answered with an error', json: 'The answer is not NANDI\'s status',
+  tls: 'NANDI\'s certificate was not accepted', dns: 'NANDI\'s address was not found', refused: 'NANDI refused the connection', timeout: 'NANDI did not answer in time' };
+async function renderNandiState() {
+  if (document.hidden || !cfg?.nandi) return;
+  let text = '';
+  try {
+    const s = await (await fetch('/api/nandi', { cache: 'no-store' })).json();
+    text = s.state === 'ok' ? 'Read ' + new Date(s.checked).toLocaleTimeString()
+      : s.state === 'error' ? (NANDI_ERRORS[s.errorKind] || 'NANDI could not be read') + ' (' + new Date(s.checked).toLocaleTimeString() + ')'
+      : s.state === 'idle' ? 'Waiting for a Pushed value widget with the key nandi on an enabled page'
+      : cfg.nandi.enabled ? 'Needs an https status address and a key' : '';
+  } catch (_) {}
+  $('nandiState').textContent = text;
+}
+setInterval(renderNandiState, 3000);
 // a token with scopes outside the manifest: the agent lists them in /api/slack/scopes (local only) once it has asked Slack about the token
 async function renderSlackScopes() {
   if (document.hidden || !cfg?.slack) return;
@@ -5395,6 +5438,8 @@ function bindForm() {
   renderWebsites();
   renderSlack();
   renderOllamaKey();
+  renderNandi();
+  renderNandiState();
   renderSlackScopes();
   renderClaudeDirs();
   renderBridge();
@@ -5566,6 +5611,7 @@ function fillDefaults() {
   cfg.bambu ??= { enabled: false, printers: [] };
   cfg.octoPrint ??= { enabled: false, printers: [] };
   cfg.websites ??= { enabled: false, everySec: 60, sites: [] };
+  cfg.nandi ??= { enabled: false, everySec: 120 };
   cfg.stocks ??= [];
   cfg.workBuddy = { sessions: false, phoneApprovals: false, onlyWhenAway: false, timeoutSec: 90, alwaysAllow: false, alwaysCountdownSec: 10, showProgress: false, shareSessionTitles: false, progressDetail: 'off', showUsage: false, ...cfg.workBuddy };
   // Pi and Gentle Shell ask through the same hook; the switches are what tells the two prompts apart
