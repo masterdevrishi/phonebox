@@ -152,6 +152,75 @@ public sealed class NandiTests
         Assert.Equal("Unreachable", NandiMonitor.Unreachable("dns").GetProperty("value").GetString());
     }
 
+    [Fact(DisplayName = "The WHM accounts are read beside the status address, on the same NANDI")]
+    public void WhmAddress()
+    {
+        Assert.Equal("https://nandi.example/api/status/whm", NandiConfig.WhmUrl("https://nandi.example/api/status/servers"));
+        Assert.Equal("https://nandi.example/api/status/whm", NandiConfig.WhmUrl("https://nandi.example/api/status/servers/"));
+        Assert.Equal("https://nandi.example/api/status/whm", NandiConfig.WhmUrl("https://nandi.example/api/status/servers?x=1#y"));
+        Assert.Equal("https://nandi.example:8443/nandi/api/status/whm", NandiConfig.WhmUrl("https://nandi.example:8443/nandi/api/status/servers"));
+        Assert.Equal("https://nandi.example/whm", NandiConfig.WhmUrl("https://nandi.example/"));
+        Assert.Null(NandiConfig.WhmUrl("http://nandi.example/api/status/servers"));
+        Assert.Null(NandiConfig.WhmUrl(null));
+
+        var n = NandiConfig.Normalized(new NandiConfig { Enabled = true, Url = "https://nandi.example/api/status/servers", Token = "k" });
+        Assert.Equal("https://nandi.example/api/status/servers", NandiMonitor.Servers.Address(n));
+        Assert.Equal("https://nandi.example/api/status/whm", NandiMonitor.WhmAccounts.Address(n));
+        Assert.Equal(NandiConfig.WhmPushKey, NandiMonitor.WhmAccounts.Key);
+        Assert.True(PushStore.ValidKey(NandiConfig.WhmPushKey));
+    }
+
+    [Fact(DisplayName = "The WHM accounts are read only while a widget or an enabled rule uses the key nandi_whm")]
+    public void WhmInUse()
+    {
+        AgentConfig Config(string key, string rules = "[]") => JsonSerializer.Deserialize<AgentConfig>($$"""
+            { "rules": {{rules}},
+              "pages": [ { "id": "p", "title": "P", "enabled": true, "widgets": [ { "type": "push", "x": 0, "y": 0, "w": 4, "h": 3, "options": { "key": "{{key}}" } } ] } ] }
+            """, ConfigStore.ReadOpts)!;
+        Assert.True(NandiMonitor.InUse(Config("nandi_whm"), NandiConfig.WhmPushKey));
+        Assert.False(NandiMonitor.InUse(Config("nandi_whm"))); // the server status is not read for it
+        Assert.False(NandiMonitor.InUse(Config("nandi"), NandiConfig.WhmPushKey));
+        Assert.True(NandiMonitor.InUse(Config("other", """[ { "name": "W", "when": "push", "match": "nandi_whm", "then": "notify" } ]"""), NandiConfig.WhmPushKey));
+    }
+
+    [Fact(DisplayName = "When the WHM accounts cannot be read their widget says so under its own title")]
+    public void WhmUnreachable()
+    {
+        var whm = NandiMonitor.Unreachable("status", NandiMonitor.WhmAccounts);
+        Assert.Equal("NANDI · WHM accounts", whm.GetProperty("title").GetString());
+        Assert.Equal("Unreachable", whm.GetProperty("value").GetString());
+        Assert.Contains("up to date", whm.GetProperty("sub").GetString());
+        Assert.Equal("NANDI · Servers", NandiMonitor.Unreachable("status").GetProperty("title").GetString());
+    }
+
+    [Fact(DisplayName = "The settings page gets each read's state, the WHM accounts' under whm")]
+    public void StatusShape()
+    {
+        var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var both = new NandiStatus("ok", null, 1) { Whm = new("error", "status", 2) };
+        var json = JsonNode.Parse(JsonSerializer.Serialize(both, web))!;
+        Assert.Equal("ok", json["state"]!.GetValue<string>());
+        Assert.Equal("status", json["whm"]!["errorKind"]!.GetValue<string>());
+        Assert.Null(json["whm"]!["whm"]);
+    }
+
+    [Fact(DisplayName = "A WHM accounts panel from NANDI keeps its lines and levels")]
+    public void CleanKeepsWhmPanel()
+    {
+        using var doc = JsonDocument.Parse("""
+            { "title": "NANDI · WHM accounts", "icon": "🗄️", "value": "12 active · 1 suspended", "sub": "2 need a look · synced 14 Dec 09:00",
+              "level": "error",
+              "items": [ { "label": "late.example", "value": "512 MB / 3 GB (17%) · renewal passed 11 Dec (3 d ago)", "level": "error" },
+                         { "label": "owing.example", "value": "Suspended: Unpaid · 300 MB of unlimited", "level": "warn" } ],
+              "summary": { "accounts": 13 } }
+            """);
+        var clean = NandiMonitor.Clean(doc.RootElement)!.Value;
+        Assert.Equal("12 active · 1 suspended", clean.GetProperty("value").GetString());
+        Assert.Equal(2, clean.GetProperty("items").GetArrayLength());
+        Assert.Equal("warn", clean.GetProperty("items")[1].GetProperty("level").GetString());
+        Assert.False(clean.TryGetProperty("summary", out _));
+    }
+
     /// <summary>A small stand-in for NANDI's status address on loopback.</summary>
     private sealed class FakeNandi : IAsyncDisposable
     {

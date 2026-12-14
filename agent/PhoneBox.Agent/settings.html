@@ -875,8 +875,8 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
 
       <div class="card" data-status="nandi.enabled" data-area="connections" id="nandiCard">
         <h3>NANDI AI</h3>
-        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="nandi.enabled" aria-labelledby="nandiEnabledLabel"><span></span></label> <span id="nandiEnabledLabel">Show NANDI AI's server status (for a Pushed value widget with the key nandi)</span></div>
-        <p class="hint" style="margin:0 0 12px">Reads your NANDI installation's status address with its status key (NANDI_STATUS_TOKEN in NANDI's .env), only while a Pushed value widget with the key <code>nandi</code>, or an enabled rule on that key, is on an enabled page. Only https; redirects are not followed. The key is write-only: this page never shows it again, and it never reaches the phone or the log. See docs/NANDI.md.</p>
+        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="nandi.enabled" aria-labelledby="nandiEnabledLabel"><span></span></label> <span id="nandiEnabledLabel">Show NANDI AI's server status and WHM accounts (for Pushed value widgets with the keys nandi and nandi_whm)</span></div>
+        <p class="hint" style="margin:0 0 12px">Reads your NANDI installation's status address with its status key (NANDI_STATUS_TOKEN in NANDI's .env), only while a Pushed value widget with the key <code>nandi</code>, or an enabled rule on that key, is on an enabled page. With the key <code>nandi_whm</code>, a Pushed value widget shows the hosting accounts of Pabitra ERP's WHM list, read with the same key from the address next to it (…/api/status/whm). Only https; redirects are not followed. The key is write-only: this page never shows it again, and it never reaches the phone or the log. See docs/NANDI.md.</p>
         <div class="grid2">
           <div class="field"><label for="nandiUrl">Status address</label><input id="nandiUrl" type="text" data-bind="nandi.url" placeholder="https://nandi.example.com/api/status/servers" spellcheck="false" autocomplete="off"></div>
           <div class="field"><label for="nandiToken">Status key</label><input id="nandiToken" type="password" autocomplete="new-password" spellcheck="false">
@@ -3571,9 +3571,11 @@ async function renderNandiState() {
   let text = '';
   try {
     const s = await (await fetch('/api/nandi', { cache: 'no-store' })).json();
-    text = s.state === 'ok' ? 'Read ' + new Date(s.checked).toLocaleTimeString()
-      : s.state === 'error' ? (NANDI_ERRORS[s.errorKind] || 'NANDI could not be read') + ' (' + new Date(s.checked).toLocaleTimeString() + ')'
-      : s.state === 'idle' ? 'Waiting for a Pushed value widget with the key nandi on an enabled page'
+    const one = r => !r ? '' : r.state === 'ok' ? 'read ' + new Date(r.checked).toLocaleTimeString()
+      : r.state === 'error' ? (NANDI_ERRORS[r.errorKind] || 'NANDI could not be read') + ' (' + new Date(r.checked).toLocaleTimeString() + ')' : '';
+    const parts = [['Servers', s], ['WHM accounts', s.whm]].filter(([, r]) => one(r)).map(([name, r]) => name + ': ' + one(r));
+    text = parts.length ? parts.join(' · ')
+      : s.state === 'idle' ? 'Waiting for a Pushed value widget with the key nandi or nandi_whm on an enabled page'
       : cfg.nandi.enabled ? 'Needs an https status address and a key' : '';
   } catch (_) {}
   $('nandiState').textContent = text;

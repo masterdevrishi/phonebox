@@ -2,19 +2,28 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace PhoneBox.Agent;
 
-/// <summary>What the settings page shows about NANDI: whether it is read, how the last read went and when. Never the address or the key.</summary>
-public sealed record NandiStatus(string State, string? ErrorKind, long? Checked);
+/// <summary>
+/// What the settings page shows about NANDI: whether it is read, how the last read went and when, for the server status
+/// and, in <see cref="Whm"/>, for the WHM accounts. Never the address or the key.
+/// </summary>
+public sealed record NandiStatus(string State, string? ErrorKind, long? Checked)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NandiStatus? Whm { get; init; }
+}
 
 /// <summary>
 /// Reads NANDI AI's server status (GET with the bearer key) every <see cref="NandiConfig.EverySec"/> seconds, only while it
 /// is switched on and a Pushed value widget with the key <see cref="NandiConfig.PushKey"/> is on an enabled page (or an
-/// enabled rule watches that key), and puts it in the push store. Only the fields the Pushed value widget shows are kept,
-/// cut to size. Redirects are not followed, so the key goes to the saved address and nowhere else. A failed read keeps the
-/// last status for one more try; after that the widget says NANDI cannot be reached. Only the kind of a failure is
-/// logged: its text can name the address.
+/// enabled rule watches that key), and puts it in the push store. The WHM accounts (<see cref="NandiConfig.WhmUrl"/>, key
+/// <see cref="NandiConfig.WhmPushKey"/>) are read the same way, on their own, only while their key is used. Only the
+/// fields the Pushed value widget shows are kept, cut to size. Redirects are not followed, so the key goes to the saved
+/// address (and the WHM address beside it) and nowhere else. A failed read keeps the last status for one more try; after
+/// that the widget says NANDI cannot be reached. Only the kind of a failure is logged: its text can name the address.
 /// </summary>
 public sealed class NandiMonitor(ConfigStore config, PushStore push, ILogger<NandiMonitor> log) : BackgroundService
 {
@@ -23,66 +32,90 @@ public sealed class NandiMonitor(ConfigStore config, PushStore push, ILogger<Nan
     internal static readonly TimeSpan ReadLimit = TimeSpan.FromSeconds(15);
     private static readonly HashSet<string> Levels = ["ok", "warn", "error"];
 
+    /// <summary>One thing read from NANDI: the pushed value it fills, where it is read and what its widget says when it cannot be.</summary>
+    internal sealed record Feed(string Key, string Name, string Title, string Icon, Func<NandiConfig, string?> Address);
+
+    internal static readonly Feed Servers = new(NandiConfig.PushKey, "servers", "NANDI · Servers", "🖥️", n => n.Url);
+    internal static readonly Feed WhmAccounts = new(NandiConfig.WhmPushKey, "WHM accounts", "NANDI · WHM accounts", "🗄️", n => NandiConfig.WhmUrl(n.Url));
+    internal static readonly Feed[] Feeds = [Servers, WhmAccounts];
+
     /// <summary>For tests: how often the settings are read again, and a read interval below the settings' minimum.</summary>
     internal TimeSpan ConfigCheck { get; init; } = TimeSpan.FromSeconds(2);
     internal TimeSpan? CheckEvery { get; init; }
 
-    private volatile NandiStatus _status = new(Off, null, null);
-    public NandiStatus Status => _status;
+    private sealed class FeedState
+    {
+        public string? Signature;
+        public DateTimeOffset Due = DateTimeOffset.MinValue;
+        public int Failures;
+        public volatile NandiStatus Status = new(Off, null, null);
+    }
 
-    /// <summary>Whether a Pushed value widget on an enabled page (or in an enabled Smart Stack), or an enabled rule, uses NANDI's key.</summary>
-    internal static bool InUse(AgentConfig c) =>
-        c.Widgets(enabledPagesOnly: true).Any(w => w.Type == "push" && string.Equals(w.Str("key")?.Trim(), NandiConfig.PushKey, StringComparison.Ordinal))
-        || c.Rules.Any(r => r.Enabled && r.When == "push" && string.Equals(r.Match?.Trim(), NandiConfig.PushKey, StringComparison.Ordinal));
+    private readonly FeedState _servers = new(), _whm = new();
+    private FeedState StateOf(Feed f) => f == Servers ? _servers : _whm;
+
+    /// <summary>The server status's read, with the WHM accounts' read in <see cref="NandiStatus.Whm"/>.</summary>
+    public NandiStatus Status => _servers.Status with { Whm = _whm.Status };
+
+    /// <summary>Whether a Pushed value widget on an enabled page (or in an enabled Smart Stack), or an enabled rule, uses NANDI's server status key.</summary>
+    internal static bool InUse(AgentConfig c) => InUse(c, NandiConfig.PushKey);
+
+    /// <summary>Whether a Pushed value widget on an enabled page (or in an enabled Smart Stack), or an enabled rule, uses this key.</summary>
+    internal static bool InUse(AgentConfig c, string key) =>
+        c.Widgets(enabledPagesOnly: true).Any(w => w.Type == "push" && string.Equals(w.Str("key")?.Trim(), key, StringComparison.Ordinal))
+        || c.Rules.Any(r => r.Enabled && r.When == "push" && string.Equals(r.Match?.Trim(), key, StringComparison.Ordinal));
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         using var http = NewClient();
-        string? signature = null;
-        var due = DateTimeOffset.MinValue;
-        var failures = 0;
         try
         {
             while (!ct.IsCancellationRequested)
             {
                 var all = config.Get();
-                var n = all.Nandi;
-                if (!n.Configured || !InUse(all))
-                {
-                    _status = new(n.Configured ? Idle : Off, null, null);
-                    signature = null;
-                    await Task.Delay(ConfigCheck, ct);
-                    continue;
-                }
-                // a new address, key or interval reads at once
-                var sig = JsonSerializer.Serialize(new[] { n.Url, n.Token, n.EverySec.ToString() });
-                if (sig != signature) { signature = sig; due = DateTimeOffset.MinValue; failures = 0; }
-                if (DateTimeOffset.UtcNow >= due)
-                {
-                    var (payload, kind) = await ReadAsync(http, n.Url!, n.Token!, ct);
-                    var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                    if (payload is { } p)
-                    {
-                        if (_status.State != Ok) log.LogInformation("NANDI status: read");
-                        failures = 0;
-                        _status = new(Ok, null, now);
-                        if (push.Set(NandiConfig.PushKey, p, null) is { } err) log.LogWarning("NANDI status not shown: {Err}", err);
-                    }
-                    else
-                    {
-                        failures++;
-                        if (_status.ErrorKind != kind) log.LogWarning("NANDI status: {Kind}", kind); // never the address or the key
-                        _status = new(Failed, kind, now);
-                        // one failed read keeps the last status; the second, or a first with nothing shown yet, says so
-                        if (failures >= 2 || push.Get(NandiConfig.PushKey) is null)
-                            push.Set(NandiConfig.PushKey, Unreachable(kind!), null);
-                    }
-                    due = DateTimeOffset.UtcNow + (CheckEvery ?? TimeSpan.FromSeconds(n.EverySec));
-                }
+                foreach (var feed in Feeds) await StepAsync(http, feed, all, ct);
                 await Task.Delay(ConfigCheck, ct);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
+    /// <summary>One look at one feed: reads it when it is due, or notes why it is not read.</summary>
+    private async Task StepAsync(HttpClient http, Feed feed, AgentConfig all, CancellationToken ct)
+    {
+        var n = all.Nandi;
+        var st = StateOf(feed);
+        var url = n.Configured ? feed.Address(n) : null;
+        if (url is null || !InUse(all, feed.Key))
+        {
+            st.Status = new(url is not null ? Idle : Off, null, null);
+            st.Signature = null;
+            return;
+        }
+        // a new address, key or interval reads at once
+        var sig = JsonSerializer.Serialize(new[] { url, n.Token, n.EverySec.ToString() });
+        if (sig != st.Signature) { st.Signature = sig; st.Due = DateTimeOffset.MinValue; st.Failures = 0; }
+        if (DateTimeOffset.UtcNow < st.Due) return;
+
+        var (payload, kind) = await ReadAsync(http, url, n.Token!, ct);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (payload is { } p)
+        {
+            if (st.Status.State != Ok) log.LogInformation("NANDI {Feed}: read", feed.Name);
+            st.Failures = 0;
+            st.Status = new(Ok, null, now);
+            if (push.Set(feed.Key, p, null) is { } err) log.LogWarning("NANDI {Feed} not shown: {Err}", feed.Name, err);
+        }
+        else
+        {
+            st.Failures++;
+            if (st.Status.ErrorKind != kind) log.LogWarning("NANDI {Feed}: {Kind}", feed.Name, kind); // never the address or the key
+            st.Status = new(Failed, kind, now);
+            // one failed read keeps the last status; the second, or a first with nothing shown yet, says so
+            if (st.Failures >= 2 || push.Get(feed.Key) is null)
+                push.Set(feed.Key, Unreachable(kind!, feed), null);
+        }
+        st.Due = DateTimeOffset.UtcNow + (CheckEvery ?? TimeSpan.FromSeconds(n.EverySec));
     }
 
     /// <summary>One read: the cleaned status, or null with the kind of the failure (auth, status, json, tls, dns, refused, timeout, other).</summary>
@@ -151,15 +184,15 @@ public sealed class NandiMonitor(ConfigStore config, PushStore push, ILogger<Nan
     }
 
     /// <summary>What the widget shows once NANDI cannot be read: what went wrong, in a few words.</summary>
-    internal static JsonElement Unreachable(string kind) => JsonSerializer.SerializeToElement(new JsonObject
+    internal static JsonElement Unreachable(string kind, Feed? feed = null) => JsonSerializer.SerializeToElement(new JsonObject
     {
-        ["title"] = "NANDI · Servers",
-        ["icon"] = "🖥️",
+        ["title"] = (feed ?? Servers).Title,
+        ["icon"] = (feed ?? Servers).Icon,
         ["value"] = kind switch { "auth" => "Key refused", "json" => "Unreadable answer", _ => "Unreachable" },
         ["sub"] = kind switch
         {
             "auth" => "Check the NANDI key in Settings › General › NANDI AI",
-            "status" => "NANDI answered with an error",
+            "status" => feed == WhmAccounts ? "NANDI answered with an error. Is NANDI up to date?" : "NANDI answered with an error",
             "tls" => "NANDI's certificate was not accepted",
             "dns" => "NANDI's address was not found",
             "timeout" => "NANDI did not answer in time",

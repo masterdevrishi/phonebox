@@ -15,6 +15,10 @@ or, when it is down, its status code and why. Add it from the page editor's cata
   problems and warnings) into the pushed value `nandi`, shown by a Pushed value widget with that key. Read only while
   such a widget or an enabled rule on the key is in use, every 120 s by default (at least 60 s), https only, without
   following redirects. The key is write-only and never reaches the phone or the log. See docs/NANDI.md.
+- NANDI AI WHM accounts: a Pushed value widget with the key `nandi_whm` shows the hosting accounts of Pabitra ERP's
+  WHM list (disk used against the quota and the renewal date per domain, the ones that need a look first), read from
+  NANDI's `/api/status/whm` beside the status address with the same key, only while that key is in use. The settings
+  card shows how each read went. See docs/NANDI.md.
 - Phone app updates over Wi-Fi: on a phone that isn't on USB (one whose port only charges, say), the update notice
   reads "tap to update". A tap gets the new app from the computer over the paired link and hands it to Android's
   installer, which asks to confirm. The agent serves only the latest release's APK, verified against its SHA256SUMS,

@@ -109,7 +109,7 @@ public sealed class AgentConfig
     public OctoPrintConfig OctoPrint { get; set; } = new();
     /// <summary>Websites checked with a plain GET for the Website status widget and the "a website is down" rule (off by default). The phone gets their names and results, never their addresses.</summary>
     public WebsiteConfig Websites { get; set; } = new();
-    /// <summary>NANDI AI's server status, read with its status key for a Pushed value widget with the key "nandi" (off by default). The key is write-only and stays on this computer.</summary>
+    /// <summary>NANDI AI's server status and WHM accounts, read with its status key for Pushed value widgets with the keys "nandi" and "nandi_whm" (off by default). The key is write-only and stays on this computer.</summary>
     public NandiConfig Nandi { get; set; } = new();
     /// <summary>The phone's microphone, played into a virtual audio cable (Windows; off by default).</summary>
     public PhoneMicConfig PhoneMic { get; set; } = new();
