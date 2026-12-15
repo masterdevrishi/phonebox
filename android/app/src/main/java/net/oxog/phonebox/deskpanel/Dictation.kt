@@ -32,13 +32,13 @@ class Dictation(private val activity: Activity, private val js: (String) -> Unit
     private var waitingFor: Request? = null
     private val timeLimit = Runnable { recognizer?.stopListening() }
 
-    private data class Request(val id: Int, val lang: String, val offline: Boolean)
+    private data class Request(val id: Int, val lang: String, val offline: Boolean, val words: List<String>)
 
     fun available(): Boolean = SpeechRecognizer.isRecognitionAvailable(activity)
 
     /** Starts a session and returns its id; asks for the microphone first if needed. [lang] is BCP 47 or "". */
-    fun start(lang: String, offline: Boolean): Int {
-        val request = Request(ids.incrementAndGet(), lang, offline)
+    fun start(lang: String, offline: Boolean, words: List<String> = emptyList()): Int {
+        val request = Request(ids.incrementAndGet(), lang, offline, words)
         main.post {
             if (!granted()) {
                 // a newer request replaces one still waiting for the permission prompt
@@ -101,7 +101,7 @@ class Dictation(private val activity: Activity, private val js: (String) -> Unit
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() = send("end", "", id)
             override fun onError(error: Int) { if (session == id) end(); send("error", error.toString(), id) }
-            override fun onResults(results: Bundle?) { if (session == id) end(); send("final", first(results), id) }
+            override fun onResults(results: Bundle?) { if (session == id) end(); send("final", SpeechWords.best(all(results), request.words), id) }
             override fun onPartialResults(partialResults: Bundle?) = send("partial", first(partialResults), id)
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
@@ -111,6 +111,11 @@ class Dictation(private val activity: Activity, private val js: (String) -> Unit
             .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, activity.packageName)
         if (request.offline) intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         if (request.lang.isNotBlank()) intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, request.lang)
+        if (request.words.isNotEmpty()) {
+            // several guesses, so the one with the expected names can win; Android 13+ also leans towards them
+            intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+            if (Build.VERSION.SDK_INT >= 33) intent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(request.words))
+        }
         r.startListening(intent)
         main.postDelayed(timeLimit, MAX_MS)
     }
@@ -121,6 +126,8 @@ class Dictation(private val activity: Activity, private val js: (String) -> Unit
         recognizer = null
         session = 0
     }
+
+    private fun all(b: Bundle?): List<String> = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: emptyList()
 
     private fun first(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
 
