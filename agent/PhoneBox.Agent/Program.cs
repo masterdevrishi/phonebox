@@ -159,6 +159,7 @@ builder.Services.AddSingleton<CommandRunner>();
 builder.Services.AddSingleton<ApprovalStore>();
 builder.Services.AddSingleton<CopilotApprovals>();
 builder.Services.AddSingleton<HomeAssistant>();
+builder.Services.AddSingleton<NandiVoice>();
 builder.Services.AddSingleton<AppConsole>();
 builder.Services.AddSingleton<Dictation>();
 builder.Services.AddSingleton<SpectrumAnalyzer>();
@@ -1143,14 +1144,17 @@ app.MapPost("/api/dictate", async (string? widget, string? text, string? key, st
 
 // Home Assistant voice conversation (widget): the phone sends recognized text, and the Agent forwards it to this user's
 // Home Assistant conversation API while keeping the HA URL and token here. Only bounded spoken reply text is returned.
-app.MapPost("/api/conversation/process", async (string? widget, HttpRequest req, HomeAssistant ha, CancellationToken ct) =>
+// The same widget set to answer from NANDI AI (its "Answers from" option) sends the text to NANDI instead (NandiVoice).
+app.MapPost("/api/conversation/process", async (string? widget, HttpRequest req, HomeAssistant ha, NandiVoice nandiVoice, CancellationToken ct) =>
 {
     var read = await Program.ReadHomeAssistantVoiceRequestAsync(req, ct);
     if (read.Status == 415) return Results.StatusCode(415);
     if (read.Status == 400) return Results.Json(new { error = "invalid request", errorCode = "invalidRequest" }, statusCode: 400);
     var body = read.Body;
     var device = req.Headers["X-PhoneBox-Device"].ToString();
-    var result = await ha.ProcessVoiceAsync(device, widget, body?.Text, ct);
+    var result = nandiVoice.Handles(device, widget)
+        ? await nandiVoice.AskAsync(device, widget, body?.Text, ct)
+        : await ha.ProcessVoiceAsync(device, widget, body?.Text, ct);
     return result.Error is null
         ? Results.Ok(new { ok = true, reply = result.Reply })
         : Results.Json(new { error = result.Error, errorCode = result.ErrorCode, status = result.Status }, statusCode: result.Status);
