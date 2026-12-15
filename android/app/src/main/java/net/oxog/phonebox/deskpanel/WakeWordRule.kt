@@ -5,14 +5,24 @@ import org.json.JSONObject
 
 /** What counts as hearing the wake word (WakeWord.kt); plain Kotlin, so the unit tests and tools/test-wakeword.py check it. */
 object WakeWordRule {
-    /** How the model writes "Nandi Ji" (Hindi model); kept in step with tools/test-wakeword.py. */
-    val PHRASES = listOf("नंदी जी", "नन्दी जी")
+    /**
+     * How the Hindi model writes "Nandi Ji"; kept in step with tools/test-wakeword.py. One spelling only: with a second
+     * (नंदी) the two split the confidence and every hearing reads 0.5.
+     */
+    val PHRASES = listOf("नन्दी जी")
+
+    /**
+     * Words that sound like "Nandi" and never wake: with only the phrase to choose from, the model heard "Gandhi ji" as
+     * "Nandi ji". With these it picks the nearer word (tools/test-wakeword.py: no false wake in 42 look-alike and
+     * everyday sentences, also ones whose words are not listed here, such as "Pandit ji" or "Shinde ji").
+     */
+    val DECOYS = listOf("गांधी", "बिंदी", "हिंदी", "आंधी", "मंडी", "अंधी", "नदी", "नंद", "नंदन", "बंदी", "ठंडी", "संधि", "हाँ")
 
     /** Every word of the phrase must be heard at least this surely; lower wakes more easily, also by mistake. */
-    const val MIN_CONF = 0.6
+    const val MIN_CONF = 0.5
 
-    /** The recognizer knows only the phrases and "anything else", so it never transcribes other speech. */
-    val GRAMMAR: String = JSONArray(PHRASES + "[unk]").toString()
+    /** The recognizer knows only the phrase, the decoys and "anything else", so it never transcribes other speech. */
+    val GRAMMAR: String = JSONArray(PHRASES + DECOYS + "[unk]").toString()
 
     /** The rule (the same as test-wakeword.py): the phrase's words in a row, each with at least [MIN_CONF]. */
     fun heard(resultJson: String?): Boolean {

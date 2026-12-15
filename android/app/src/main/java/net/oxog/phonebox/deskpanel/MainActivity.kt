@@ -1651,17 +1651,17 @@ class MainActivity : Activity(), SensorEventListener {
 
         /** Voice widget: true when this app can listen for the wake word ("Nandi Ji") on the phone. */
         @JavascriptInterface
-        fun canWake(key: String): Boolean = ok(key) && wakeWord.available
+        fun canHearWakeWord(key: String): Boolean = ok(key) && wakeWord.available
 
         /**
          * Voice widget: listens on the phone, offline, for the wake word only and returns the session's id (0: not
          * possible); events arrive through window.onAndroidWake(kind, error, id). Only while the panel is on screen.
          */
         @JavascriptInterface
-        fun wakeListen(key: String): Int = if (!ok(key) || destroyed || !resumed) 0 else wakeWord.start()
+        fun wakeWordListen(key: String): Int = if (!ok(key) || destroyed || !resumed) 0 else wakeWord.start()
 
         @JavascriptInterface
-        fun wakeStop(key: String, id: Int) { if (ok(key) && id > 0 && wakeWordLazy.isInitialized()) wakeWord.stop(id) }
+        fun wakeWordStop(key: String, id: Int) { if (ok(key) && id > 0 && wakeWordLazy.isInitialized()) wakeWord.stop(id) }
 
         @JavascriptInterface
         fun stopListening(key: String, id: Int) { if (ok(key) && id > 0) dictation.stop(id) }

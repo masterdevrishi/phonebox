@@ -59,7 +59,7 @@ W['ha-voice'] = {
     // Wake word ("Nandi Ji", option `wake`): the phone listens offline for the phrase only, while this page is on
     // screen and the widget is idle; hearing it does what a tap on the microphone does.
     const wakeWanted = o.wake === true && o.control === true;
-    const canWake = wakeWanted && can && !!(bridge.wakeListen && bridge.canWake && bridge.canWake());
+    const canWake = wakeWanted && can && !!(bridge.wakeWordListen && bridge.canHearWakeWord && bridge.canHearWakeWord());
     let wakeId = 0;
     let wakeRetryAt = 0;
     note.dataset.wake = t('w.haVoice.wakeHint');
@@ -121,14 +121,14 @@ W['ha-voice'] = {
     const disarmWake = () => {
       if (wakeId) {
         wakeSessions.delete(wakeId);
-        bridge.wakeStop(wakeId);
+        bridge.wakeWordStop(wakeId);
       }
       wakeId = 0;
       box.classList.remove('waking');
     };
     const armWake = () => {
       if (!canWake || wakeId || !alive || session || processing || activeController || speechActive || Date.now() < wakeRetryAt) return;
-      wakeId = bridge.wakeListen() || 0;
+      wakeId = bridge.wakeWordListen() || 0;
       if (wakeId) wakeSessions.set(wakeId, onWake);
     };
     function onWake(kind, error, id) {

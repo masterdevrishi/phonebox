@@ -17,9 +17,9 @@ import wave
 import vosk
 
 # Kept in step with WakeWordRule.kt (PHRASES, DECOYS, MIN_CONF).
-PHRASES = os.environ.get("WAKE_PHRASES", "नंदी जी,नन्दी जी").split(",")
-DECOYS = os.environ.get("WAKE_DECOYS", "").split()
-MIN_CONF = float(os.environ.get("WAKE_MIN_CONF", "0.6"))
+PHRASES = os.environ.get("WAKE_PHRASES", "नन्दी जी").split(",")
+DECOYS = os.environ.get("WAKE_DECOYS", "गांधी बिंदी हिंदी आंधी मंडी अंधी नदी नंद नंदन बंदी ठंडी संधि हाँ").split()
+MIN_CONF = float(os.environ.get("WAKE_MIN_CONF", "0.5"))
 MIN_HIT = 0.6
 
 

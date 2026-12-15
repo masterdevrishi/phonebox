@@ -12,7 +12,7 @@ class WakeWordRuleTest {
 
     @Test fun hearsThePhrase() {
         assertTrue(WakeWordRule.heard(result("नन्दी" to 1.0, "जी" to 0.93)))
-        assertTrue(WakeWordRule.heard(result("नंदी" to 0.8, "जी" to 0.7)))
+        assertTrue(WakeWordRule.heard(result("नन्दी" to 0.63, "जी" to 0.77))) // the least sure hearing in the speech tests
     }
 
     @Test fun hearsThePhraseAmongOtherSounds() {
@@ -21,7 +21,7 @@ class WakeWordRuleTest {
 
     @Test fun unsureWordsDoNotWake() {
         assertFalse(WakeWordRule.heard(result("नन्दी" to 0.9, "जी" to 0.4)))
-        assertFalse(WakeWordRule.heard(result("नन्दी" to 0.59, "जी" to 1.0)))
+        assertFalse(WakeWordRule.heard(result("नन्दी" to 0.49, "जी" to 1.0)))
     }
 
     @Test fun halfThePhraseOrTheWrongOrderDoesNotWake() {
@@ -29,6 +29,12 @@ class WakeWordRuleTest {
         assertFalse(WakeWordRule.heard(result("नन्दी" to 1.0)))
         assertFalse(WakeWordRule.heard(result("जी" to 1.0, "नन्दी" to 1.0)))
         assertFalse(WakeWordRule.heard(result("नन्दी" to 1.0, "[unk]" to 1.0, "जी" to 1.0)))
+    }
+
+    @Test fun lookAlikeWordsDoNotWake() {
+        assertFalse(WakeWordRule.heard(result("गांधी" to 0.97, "जी" to 0.84)))
+        assertFalse(WakeWordRule.heard(result("हाँ" to 0.9, "जी" to 0.95)))
+        assertFalse(WakeWordRule.heard(result("नंदी" to 1.0, "जी" to 1.0))) // the other spelling is not in the grammar
     }
 
     @Test fun emptyOrBrokenResultsDoNotWake() {
@@ -39,8 +45,11 @@ class WakeWordRuleTest {
         assertFalse(WakeWordRule.heard("{\"result\": []}"))
     }
 
-    @Test fun grammarHasOnlyThePhrasesAndUnknown() {
+    @Test fun grammarHasThePhraseDecoysAndUnknown() {
         val g = JSONArray(WakeWordRule.GRAMMAR)
-        assertEquals(WakeWordRule.PHRASES + "[unk]", (0 until g.length()).map { g.getString(it) })
+        assertEquals(WakeWordRule.PHRASES + WakeWordRule.DECOYS + "[unk]", (0 until g.length()).map { g.getString(it) })
+        // a decoy that shared a word with the phrase could stand in for half of it
+        val phraseWords = WakeWordRule.PHRASES.flatMap { it.split(' ') }.toSet()
+        assertTrue(WakeWordRule.DECOYS.none { it in phraseWords })
     }
 }
