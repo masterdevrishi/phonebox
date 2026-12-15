@@ -55,6 +55,22 @@ public sealed class NandiConfig
         return whm.Host == uri.Host && whm.Scheme == Uri.UriSchemeHttps ? whm.AbsoluteUri : null;
     }
 
+    /// <summary>
+    /// NANDI's voice address: on the same host as the status address, /api/voice/ask in place of /api/status/…, so
+    /// https://nandi.example.com/api/status/servers gives https://nandi.example.com/api/voice/ask (a NANDI under a folder,
+    /// such as /nandi/api/status/servers, gives /nandi/api/voice/ask). Null without a usable status address.
+    /// </summary>
+    internal static string? VoiceUrl(string? statusUrl)
+    {
+        if (CleanUrl(statusUrl) is not { } url || !Uri.TryCreate(url, UriKind.Absolute, out var uri)) return null;
+        var path = uri.AbsolutePath.TrimEnd('/');
+        var at = path.LastIndexOf("/status/", StringComparison.OrdinalIgnoreCase);
+        // without /status/ in it, the address's folder stands for /api: …/x/servers gives …/x/voice/ask
+        var root = at >= 0 ? path[..(at + 1)] : path[..(path.LastIndexOf('/') + 1)];
+        var voice = new UriBuilder(uri) { Path = root + "voice/ask", Query = "", Fragment = "" }.Uri;
+        return voice.Host == uri.Host && voice.Scheme == Uri.UriSchemeHttps ? voice.AbsoluteUri : null;
+    }
+
     /// <summary>The error a save shows for an address that cannot be used, so it is not dropped silently; null when it is fine.</summary>
     internal static string? Invalid(NandiConfig? c) =>
         c?.Url is { } url && !string.IsNullOrWhiteSpace(url) && CleanUrl(url) is null
