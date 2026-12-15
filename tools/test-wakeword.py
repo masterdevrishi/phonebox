@@ -42,6 +42,11 @@ def wake_heard(result, phrases):
     return False
 
 
+def said(result):
+    """The words with their confidence, for the log."""
+    return " ".join(f"{w['word']}:{w.get('conf', 0):.2f}" for w in result.get("result") or []) or result.get("text", "")
+
+
 def run(model, phrases, path):
     with wave.open(str(path)) as f:
         assert f.getframerate() == 16000 and f.getnchannels() == 1 and f.getsampwidth() == 2, path
@@ -54,10 +59,10 @@ def run(model, phrases, path):
                 break
             if rec.AcceptWaveform(data):
                 r = json.loads(rec.Result())
-                texts.append(r.get("text", ""))
+                texts.append(said(r))
                 heard = heard or wake_heard(r, phrases)
         r = json.loads(rec.FinalResult())
-        texts.append(r.get("text", ""))
+        texts.append(said(r))
         heard = heard or wake_heard(r, phrases)
     return heard, " | ".join(t for t in texts if t), seconds
 
