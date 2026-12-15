@@ -12,3 +12,11 @@ window.onAndroidSpeech = (kind, text, id) => {
   const handler = dictationSessions.get(id);
   if (handler) handler(kind, text, id);
 };
+
+// Wake word sessions (the voice widget's "Nandi Ji", WakeWord.kt): window.onAndroidWake(kind, error, id).
+export const wakeSessions = new Map();
+
+window.onAndroidWake = (kind, error, id) => {
+  const handler = wakeSessions.get(id);
+  if (handler) handler(kind, error, id);
+};

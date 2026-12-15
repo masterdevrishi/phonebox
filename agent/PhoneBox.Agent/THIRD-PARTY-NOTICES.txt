@@ -73,6 +73,22 @@ MIT License, Copyright (c) .NET Foundation and Contributors
 
 --------------------------------------------------------------------------------
 
+Phone app (the APK the agent installs): the wake word of the voice widget
+
+Vosk Android 0.3.75 (com.alphacephei:vosk-android, with the Kaldi speech toolkit)
+https://github.com/alphacep/vosk-api  https://github.com/kaldi-asr/kaldi
+Apache License, Version 2.0, Copyright Alpha Cephei Inc. and the Kaldi authors (the Apache terms below)
+
+Vosk small Hindi model 0.22 (vosk-model-small-hi-0.22)
+https://alphacephei.com/vosk/models
+Apache License, Version 2.0, Copyright Alpha Cephei Inc. (the Apache terms below)
+
+JNA 5.18.1 (net.java.dev.jna:jna)
+https://github.com/java-native-access/jna
+Apache License, Version 2.0 (the Apache terms below; JNA is also offered under the LGPL 2.1)
+
+--------------------------------------------------------------------------------
+
 SQLitePCLRaw 2.1.13
 https://github.com/ericsink/SQLitePCLRaw
 Apache License, Version 2.0

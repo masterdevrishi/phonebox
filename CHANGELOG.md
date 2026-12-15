@@ -11,6 +11,9 @@
   WHM list (disk used against the quota and the renewal date per domain, the ones that need a look first), read from
   NANDI's `/api/status/whm` beside the status address with the same key, only while that key is in use. The settings
   card shows how each read went. See docs/NANDI.md.
+- Wake word for the voice widget: with the new **Wake word** option on, saying "Nandi Ji" starts listening, as tapping
+  the microphone does. The phone hears it with an offline Vosk Hindi model packed into the app (about 43 MB more), so
+  nothing is sent until the question itself; it listens only while that page is on screen. Needs the new phone app.
 - Updates for this copy (with NANDI AI) come only from its own repository, masterdevrishi/phonebox, which has no
   release yet, so nothing is installed by itself. A release of the original project has no NANDI AI: installing one
   removed the NANDI AI card and stopped the `nandi` and `nandi_whm` widgets. A saved `updates.repo` of

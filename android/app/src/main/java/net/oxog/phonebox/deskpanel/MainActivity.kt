@@ -94,6 +94,9 @@ class MainActivity : Activity(), SensorEventListener {
         }
     }
     private val haVoiceTts by haVoiceTtsLazy
+    // The voice widget's wake word ("Nandi Ji"): made on first use, as it loads a speech model
+    private val wakeWordLazy = lazy { WakeWord(this) { script -> if (!destroyed) web.evaluateJavascript(script, null) } }
+    private val wakeWord by wakeWordLazy
     private lateinit var link: AgentLink
     private lateinit var stream: AgentStream
     private val haVoiceRequestGate = Any()
@@ -1079,6 +1082,7 @@ class MainActivity : Activity(), SensorEventListener {
         link.searchesAutomatically = false
         PhoneMediaMonitor.onChange = null
         dictation.cancel(0) // the microphone is never left open behind another app or a dark screen
+        if (wakeWordLazy.isInitialized()) wakeWord.stop(0) // nor for the wake word: it listens only while the panel is seen
         if (haVoiceTtsLazy.isInitialized()) haVoiceTts.stop()
         sensors?.unregisterListener(this)
         sensorHandler.removeCallbacks(lightFlush)
@@ -1105,6 +1109,7 @@ class MainActivity : Activity(), SensorEventListener {
         standbyProbes.shutdownNow()
         fdChecks.shutdownNow()
         dictation.cancel(0)
+        if (wakeWordLazy.isInitialized()) wakeWord.destroy()
         if (haVoiceTtsLazy.isInitialized()) haVoiceTts.destroy()
         if (phoneAppsLazy.isInitialized()) phoneApps.close()
         if (appUpdateLazy.isInitialized()) { AppUpdate.onState = null; appUpdateLazy.value.close() }
@@ -1638,8 +1643,25 @@ class MainActivity : Activity(), SensorEventListener {
          * through window.onAndroidSpeech(kind, text, id).
          */
         @JavascriptInterface
-        fun listen(key: String, lang: String, offline: Boolean): Int =
-            if (!ok(key)) 0 else dictation.start(lang.take(20).filter { it.isLetterOrDigit() || it == '-' }, offline)
+        fun listen(key: String, lang: String, offline: Boolean): Int {
+            if (!ok(key)) return 0
+            if (wakeWordLazy.isInitialized()) wakeWord.stop(0) // the question's recognizer needs the microphone
+            return dictation.start(lang.take(20).filter { it.isLetterOrDigit() || it == '-' }, offline)
+        }
+
+        /** Voice widget: true when this app can listen for the wake word ("Nandi Ji") on the phone. */
+        @JavascriptInterface
+        fun canHearWakeWord(key: String): Boolean = ok(key) && wakeWord.available
+
+        /**
+         * Voice widget: listens on the phone, offline, for the wake word only and returns the session's id (0: not
+         * possible); events arrive through window.onAndroidWake(kind, error, id). Only while the panel is on screen.
+         */
+        @JavascriptInterface
+        fun wakeWordListen(key: String): Int = if (!ok(key) || destroyed || !resumed) 0 else wakeWord.start()
+
+        @JavascriptInterface
+        fun wakeWordStop(key: String, id: Int) { if (ok(key) && id > 0 && wakeWordLazy.isInitialized()) wakeWord.stop(id) }
 
         @JavascriptInterface
         fun stopListening(key: String, id: Int) { if (ok(key) && id > 0) dictation.stop(id) }

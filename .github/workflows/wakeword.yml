@@ -1,0 +1,31 @@
+name: wakeword
+
+# The phone app's wake word ("Nandi Ji", WakeWord.kt): runs the app's rule over synthetic speech with the same model.
+on:
+  push:
+    branches: [nandi-wake]
+  pull_request:
+    paths: ['android/app/src/main/java/net/oxog/phonebox/deskpanel/WakeWord*.kt', 'android/app/build.gradle.kts', 'tools/test-wakeword.py', 'tools/wakeword-samples.sh', '.github/workflows/wakeword.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq espeak-ng ffmpeg
+          python3 -m pip install --user vosk==0.3.45
+      - name: Model
+        run: |
+          curl -fsSL -o model.zip "https://alphacephei.com/vosk/models/vosk-model-small-hi-0.22.zip"
+          echo "7c50a10866889f0ac21d912c20537a055a597ed09fc1d3e5bcd798f9f0017e48  model.zip" | sha256sum -c -
+          unzip -q model.zip
+      - name: Speech
+        run: bash tools/wakeword-samples.sh wav
+      - name: Check
+        run: python3 tools/test-wakeword.py vosk-model-small-hi-0.22 wav
