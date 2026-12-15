@@ -131,6 +131,17 @@ public sealed class StackConfigTests
     }
 
     [Fact]
+    public void HaVoiceWakeWordSettingReachesThePhone()
+    {
+        const string voice = """{"type":"ha-voice","options":{"control":true,"wake":true}}""";
+        foreach (var config in new[] { StandaloneConfig(voice), Config("[" + voice + "]") })
+        {
+            var json = JsonSerializer.Serialize(config.ToPublic());
+            Assert.Contains("\"wake\":true", json);
+        }
+    }
+
+    [Fact]
     public void HaVoiceLegacyCommandOptionsAreNotExposed()
     {
         var config = Config("""
