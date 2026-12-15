@@ -1,0 +1,40 @@
+name: wakeword
+
+# The phone app's wake word ("Nandi Ji", WakeWord.kt): runs the app's rule over synthetic speech with the same model.
+on:
+  push:
+    branches: [nandi-wake]
+  pull_request:
+    paths: ['android/app/src/main/java/net/oxog/phonebox/deskpanel/WakeWord*.kt', 'android/app/wakeword.gradle.kts', 'tools/test-wakeword.py', 'tools/wakeword-samples.sh', '.github/workflows/wakeword.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { model: vosk-model-small-hi-0.22, phrases: "नंदी जी,नन्दी जी,नंदि जी" }
+          - { model: vosk-model-small-en-in-0.4, phrases: "nandi ji,nandy ji,nandi g" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq espeak-ng ffmpeg
+          python3 -m pip install --user vosk==0.3.45
+      - name: Model
+        run: |
+          curl -fsSL -o model.zip "https://alphacephei.com/vosk/models/${{ matrix.model }}.zip"
+          sha256sum model.zip
+          unzip -q model.zip
+          du -sh model.zip ${{ matrix.model }}
+      - name: Speech
+        run: bash tools/wakeword-samples.sh wav
+      - name: Check
+        env:
+          WAKE_PHRASES: ${{ matrix.phrases }}
+        run: python3 tools/test-wakeword.py ${{ matrix.model }} wav
