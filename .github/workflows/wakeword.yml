@@ -18,9 +18,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: plain, decoys: "", min_conf: "0.0" }
-          - { name: decoys, decoys: "गांधी बिंदी हिंदी आंधी मंडी अंधी नदी नंद नंदन बंदी ठंडी संधि हाँ", min_conf: "0.0" }
-          - { name: decoys-0.5, decoys: "गांधी बिंदी हिंदी आंधी मंडी अंधी नदी नंद नंदन बंदी ठंडी संधि हाँ", min_conf: "0.5" }
+          - { name: conf-0, phrases: "नन्दी जी", decoys: "गांधी बिंदी हिंदी आंधी मंडी अंधी नदी नंद नंदन बंदी ठंडी संधि हाँ", min_conf: "0.0" }
+          - { name: conf-0.6, phrases: "नन्दी जी", decoys: "गांधी बिंदी हिंदी आंधी मंडी अंधी नदी नंद नंदन बंदी ठंडी संधि हाँ", min_conf: "0.6" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Tools
@@ -36,6 +35,7 @@ jobs:
         run: bash tools/wakeword-samples.sh wav
       - name: Check
         env:
+          WAKE_PHRASES: ${{ matrix.phrases }}
           WAKE_DECOYS: ${{ matrix.decoys }}
           WAKE_MIN_CONF: ${{ matrix.min_conf }}
         run: python3 tools/test-wakeword.py vosk-model-small-hi-0.22 wav
