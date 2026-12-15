@@ -16057,11 +16057,16 @@
 
   // The voice widget's wake word ("Nandi Ji"); other languages show the English text
   const HA_VOICE_WAKE = {
-    en: ['Say “Nandi Ji”', 'Tap the microphone once to let the phone listen for “Nandi Ji”', 'Update the PhoneBox phone app to use the wake word'],
-    hi: ['“Nandi Ji” बोलें', '“Nandi Ji” सुनने के लिए फ़ोन को अनुमति दें: माइक्रोफ़ोन पर एक बार टैप करें', 'वेक वर्ड के लिए PhoneBox फ़ोन ऐप अपडेट करें'],
+    en: ['Say “Nandi Ji”', 'Tap the microphone once to let the phone listen for “Nandi Ji”', 'Update the PhoneBox phone app to use the wake word',
+      'Getting “Nandi Ji” ready (first time only)…', 'Heard “{words}”, not “Nandi Ji”', 'The microphone is busy; listening for “Nandi Ji” again soon',
+      'The wake word could not start ({reason})'],
+    hi: ['“Nandi Ji” बोलें', '“Nandi Ji” सुनने के लिए फ़ोन को अनुमति दें: माइक्रोफ़ोन पर एक बार टैप करें', 'वेक वर्ड के लिए PhoneBox फ़ोन ऐप अपडेट करें',
+      '“Nandi Ji” तैयार हो रहा है (सिर्फ़ पहली बार)…', '“{words}” सुना, “Nandi Ji” नहीं', 'माइक्रोफ़ोन व्यस्त है; थोड़ी देर में फिर से “Nandi Ji” सुनेंगे',
+      'वेक वर्ड शुरू नहीं हो सका ({reason})'],
   };
-  for (const [lang, [hint, permission, update]] of Object.entries(HA_VOICE_WAKE)) {
-    STRINGS[lang] = { ...(STRINGS[lang] || {}), 'w.haVoice.wakeHint': hint, 'w.haVoice.wakePermission': permission, 'w.haVoice.wakeUpdate': update };
+  for (const [lang, [hint, permission, update, loading, heard, mic, failed]] of Object.entries(HA_VOICE_WAKE)) {
+    STRINGS[lang] = { ...(STRINGS[lang] || {}), 'w.haVoice.wakeHint': hint, 'w.haVoice.wakePermission': permission, 'w.haVoice.wakeUpdate': update,
+      'w.haVoice.wakeLoading': loading, 'w.haVoice.wakeHeard': heard, 'w.haVoice.wakeMic': mic, 'w.haVoice.wakeFailed': failed };
   }
 
   const HA_SETTINGS_STRINGS = {

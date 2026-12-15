@@ -24,7 +24,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * Only while the panel is on screen: MainActivity stops it in onPause (screen off, another app in front), so it never
  * listens in the background, and Android's microphone dot shows while it listens. One listener at a time; the
  * question's recognizer stops it first (Dictation needs the microphone). Events go to the panel's main frame as
- * window.onAndroidWake(kind, error, id): "ready", "heard", "stopped", or "error" with "permission", "mic" or "model".
+ * window.onAndroidWake(kind, error, id): "loading" (the first start copies the model), "ready", "near" (with the words it
+ * heard instead, all from the grammar), "heard", "stopped", or "error" with "permission", "mic" or "model:<reason>".
  * Vosk is used from the main thread except the model load, which takes a second or two and runs on [loader].
  */
 class WakeWord(private val activity: Activity, private val js: (String) -> Unit) {
@@ -53,11 +54,15 @@ class WakeWord(private val activity: Activity, private val js: (String) -> Unit)
             session = id
             val ready = model
             if (ready != null) begin(id, ready)
-            else loader.execute {
-                val loaded = try { load() } catch (_: Throwable) { null }
-                main.post {
-                    if (loaded == null) { if (session == id) { session = 0; send("error", "model", id) } }
-                    else if (session == id && !closed) begin(id, loaded)
+            else {
+                send("loading", "", id) // the first time the model is copied out of the app: a few seconds
+                loader.execute {
+                    var failure = ""
+                    val loaded = try { load() } catch (e: Throwable) { failure = e.javaClass.simpleName; null }
+                    main.post {
+                        if (loaded == null) { if (session == id) { session = 0; send("error", "model:$failure", id) } }
+                        else if (session == id && !closed) begin(id, loaded)
+                    }
                 }
             }
         }
@@ -87,8 +92,11 @@ class WakeWord(private val activity: Activity, private val js: (String) -> Unit)
             rec = Recognizer(m, SAMPLE_RATE, WakeWordRule.GRAMMAR)
             rec.setWords(true)
             svc = SpeechService(rec, SAMPLE_RATE) // opens the microphone (AudioRecord, voice recognition source)
-        } catch (_: Throwable) {
-            session = 0; send("error", "mic", id); return
+        } catch (e: Throwable) {
+            session = 0
+            // no native library for this phone, or a model the library rejects: trying again will not help
+            if (e is LinkageError) send("error", "model:${e.javaClass.simpleName}", id) else send("error", "mic", id)
+            return
         }
         recognizer = rec
         service = svc
@@ -101,7 +109,10 @@ class WakeWord(private val activity: Activity, private val js: (String) -> Unit)
             }
             override fun onTimeout() {}
             private fun check(hypothesis: String?) {
-                if (session == id && WakeWordRule.heard(hypothesis)) { stopNow(); send("heard", "", id) }
+                if (session != id) return
+                if (WakeWordRule.heard(hypothesis)) { stopNow(); send("heard", "", id); return }
+                // what came near: only the grammar's own words (the phrase's and the look-alikes), never other speech
+                WakeWordRule.near(hypothesis)?.let { send("near", it, id) }
             }
         }
         if (!svc.startListening(listener)) { stopNow(); send("error", "mic", id); return }

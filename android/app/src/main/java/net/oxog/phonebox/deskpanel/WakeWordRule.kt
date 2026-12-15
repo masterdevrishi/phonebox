@@ -16,10 +16,13 @@ object WakeWordRule {
      * "Nandi ji". With these it picks the nearer word (tools/test-wakeword.py: no false wake in 42 look-alike and
      * everyday sentences, also ones whose words are not listed here, such as "Pandit ji" or "Shinde ji").
      */
-    val DECOYS = listOf("गांधी", "बिंदी", "हिंदी", "आंधी", "मंडी", "अंधी", "नदी", "नंद", "नंदन", "बंदी", "ठंडी", "संधि", "हाँ")
+    val DECOYS = listOf("गांधी", "बिंदी", "हिंदी", "आंधी", "मंडी", "अंधी", "नदी", "बंदी", "ठंडी", "संधि", "हाँ")
 
-    /** Every word of the phrase must be heard at least this surely; lower wakes more easily, also by mistake. */
-    const val MIN_CONF = 0.5
+    /**
+     * Every word of the phrase must be heard at least this surely; lower wakes more easily, also by mistake. The speech
+     * tests' least sure hearing was 0.63, a real voice in a room is less sure, and the decoys catch the look-alikes.
+     */
+    const val MIN_CONF = 0.4
 
     /** The recognizer knows only the phrase, the decoys and "anything else", so it never transcribes other speech. */
     val GRAMMAR: String = JSONArray(PHRASES + DECOYS + "[unk]").toString()
@@ -37,5 +40,17 @@ object WakeWordRule {
             }
         }
         return false
+    }
+
+    /**
+     * When [heard] is false but the model picked "Nandi" or a look-alike: the words it picked, for the widget to show
+     * (all of them are the grammar's own words, so no other speech can show up here). Null otherwise.
+     */
+    fun near(resultJson: String?): String? {
+        val words = runCatching { JSONObject(resultJson ?: return null).optJSONArray("result") }.getOrNull() ?: return null
+        val said = (0 until words.length()).mapNotNull { words.optJSONObject(it)?.optString("word") }.filter { it.isNotEmpty() && it != "[unk]" }
+        val phraseWords = PHRASES.flatMap { it.split(' ') }.toSet() - "जी"
+        if (said.none { it in DECOYS || it in phraseWords }) return null
+        return said.joinToString(" ").take(60)
     }
 }

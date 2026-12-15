@@ -131,9 +131,26 @@ W['ha-voice'] = {
       wakeId = bridge.wakeWordListen() || 0;
       if (wakeId) wakeSessions.set(wakeId, onWake);
     };
+    // The wake word's own notes ("getting ready", what it heard, why it stopped): only while the widget is idle
+    let wakeNoteTimer = 0;
+    const wakeNote = (text, ms = 0) => {
+      if (wakeNoteTimer) { clearTimeout(wakeNoteTimer); wakeNoteTimer = 0; }
+      if (session || processing || activeController || speechActive) return;
+      clearTemporaryResponse();
+      said.textContent = '';
+      note.textContent = text;
+      if (ms) wakeNoteTimer = setTimeout(() => { wakeNoteTimer = 0; if (note.textContent === text) note.textContent = ''; }, ms);
+    };
     function onWake(kind, error, id) {
       if (!alive || id !== wakeId) return;
-      if (kind === 'ready') { box.classList.add('waking'); return; }
+      if (kind === 'loading') { wakeNote(t('w.haVoice.wakeLoading')); return; }
+      if (kind === 'ready') {
+        box.classList.add('waking');
+        if (note.textContent === t('w.haVoice.wakeLoading')) wakeNote('');
+        return;
+      }
+      // something that sounds near "Nandi Ji" but is not it: show what was heard, so a miss can be told apart
+      if (kind === 'near') { wakeNote(t('w.haVoice.wakeHeard', { words: error }), 4000); return; }
       wakeSessions.delete(id);
       wakeId = 0;
       box.classList.remove('waking');
@@ -144,11 +161,11 @@ W['ha-voice'] = {
       } else if (kind === 'error') {
         // no microphone permission yet: a tap on the microphone asks for it, and arms the wake word again;
         // a model that would not load does not get better by trying again; a busy microphone may
-        wakeRetryAt = error === 'mic' ? Date.now() + WAKE_RETRY_MS : Infinity;
-        if (error !== 'mic') {
-          clearTemporaryResponse();
-          note.textContent = t(error === 'permission' ? 'w.haVoice.wakePermission' : 'w.haVoice.wakeUpdate');
-        }
+        const [reason, detail] = String(error).split(':');
+        wakeRetryAt = reason === 'mic' ? Date.now() + WAKE_RETRY_MS : Infinity;
+        if (reason === 'mic') wakeNote(t('w.haVoice.wakeMic'), WAKE_RETRY_MS);
+        else if (reason === 'permission') wakeNote(t('w.haVoice.wakePermission'));
+        else wakeNote(t('w.haVoice.wakeFailed', { reason: detail || reason }));
       }
       // "stopped": the panel paused or a question started; the next check arms it again when the widget is idle
     }

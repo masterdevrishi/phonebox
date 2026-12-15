@@ -20,8 +20,9 @@ class WakeWordRuleTest {
     }
 
     @Test fun unsureWordsDoNotWake() {
-        assertFalse(WakeWordRule.heard(result("नन्दी" to 0.9, "जी" to 0.4)))
-        assertFalse(WakeWordRule.heard(result("नन्दी" to 0.49, "जी" to 1.0)))
+        assertFalse(WakeWordRule.heard(result("नन्दी" to 0.9, "जी" to 0.3)))
+        assertFalse(WakeWordRule.heard(result("नन्दी" to 0.39, "जी" to 1.0)))
+        assertTrue(WakeWordRule.heard(result("नन्दी" to 0.45, "जी" to 0.6)))
     }
 
     @Test fun halfThePhraseOrTheWrongOrderDoesNotWake() {
@@ -35,6 +36,14 @@ class WakeWordRuleTest {
         assertFalse(WakeWordRule.heard(result("गांधी" to 0.97, "जी" to 0.84)))
         assertFalse(WakeWordRule.heard(result("हाँ" to 0.9, "जी" to 0.95)))
         assertFalse(WakeWordRule.heard(result("नंदी" to 1.0, "जी" to 1.0))) // the other spelling is not in the grammar
+    }
+
+    @Test fun nearMissesShowOnlyGrammarWords() {
+        assertEquals("गांधी जी", WakeWordRule.near(result("गांधी" to 0.97, "जी" to 0.84)))
+        assertEquals("नन्दी", WakeWordRule.near(result("[unk]" to 0.9, "नन्दी" to 0.8)))
+        assertEquals(null, WakeWordRule.near(result("जी" to 1.0))) // "ji" alone is every other sentence
+        assertEquals(null, WakeWordRule.near(result("[unk]" to 1.0)))
+        assertEquals(null, WakeWordRule.near("not json"))
     }
 
     @Test fun emptyOrBrokenResultsDoNotWake() {
