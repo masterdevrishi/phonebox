@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The voice widget's wake word ("Nandi Ji"): listens on the phone itself, with the small offline Vosk model that is
- * inside the app (assets/[ASSET_DIR], put there by wakeword.gradle.kts), for nothing but the wake phrase. No sound and
+ * inside the app (assets/[ASSET_DIR], put there by the fetchWakeModel task in build.gradle.kts), for nothing but the wake phrase. No sound and
  * no text leaves the phone and nothing is stored; when the phrase is heard the widget starts its usual one-shot
  * recognizer for the question, as a tap on its microphone does.
  *
