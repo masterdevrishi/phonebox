@@ -142,6 +142,18 @@ public sealed class StackConfigTests
     }
 
     [Fact]
+    public void HaVoiceNandiSendsItsAppNamesToHearRight()
+    {
+        var nandi = JsonSerializer.Serialize(StandaloneConfig("""{"type":"ha-voice","options":{"assistant":"nandi"}}""").ToPublic());
+        Assert.Contains("NextGen", nandi);
+        var own = JsonSerializer.Serialize(StandaloneConfig("""{"type":"ha-voice","options":{"assistant":"nandi","words":["Kalyani"]}}""").ToPublic());
+        Assert.Contains("Kalyani", own);
+        Assert.DoesNotContain("NextGen", own);
+        var ha = JsonSerializer.Serialize(StandaloneConfig("""{"type":"ha-voice","options":{"assistant":"ha"}}""").ToPublic());
+        Assert.DoesNotContain("NextGen", ha);
+    }
+
+    [Fact]
     public void HaVoiceLegacyCommandOptionsAreNotExposed()
     {
         var config = Config("""

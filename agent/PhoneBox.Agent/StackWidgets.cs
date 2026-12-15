@@ -84,6 +84,14 @@ internal static class StackWidgets
     private static Dictionary<string, JsonElement>? PublicHaVoiceOptions(Dictionary<string, JsonElement>? options)
     {
         if (options is null) return null;
-        return options.Where(o => o.Key is "title" or "control" or "language" or "offline" or "tts" or "wake").ToDictionary();
+        var shown = options.Where(o => o.Key is "title" or "control" or "language" or "offline" or "tts" or "wake" or "words").ToDictionary();
+        // names for the phone's recognizer to favour; NANDI's own app names when the list is empty
+        var listed = shown.TryGetValue("words", out var words) && words.ValueKind == JsonValueKind.Array
+            && words.EnumerateArray().Any(w => w.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(w.GetString()));
+        if (!listed
+            && options.TryGetValue(NandiVoice.AssistantOption, out var assistant) && assistant.ValueKind == JsonValueKind.String
+            && string.Equals(assistant.GetString()?.Trim(), NandiVoice.Assistant, StringComparison.OrdinalIgnoreCase))
+            shown["words"] = JsonSerializer.SerializeToElement(NandiVoice.SpokenNames);
+        return shown;
     }
 }

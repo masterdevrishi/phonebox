@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Voice widget: names to hear right (option "Names to hear right"; NANDI's app names when it answers from NANDI). The
+  phone asks its recognizer for several guesses and keeps the one with those names, so "NextGen ERP" is no longer
+  "Next 10 ERP"; Android 13+ also leans the recognizer towards them.
 - NANDI AI server status: with a status address and key set in Settings › General › NANDI AI, the agent reads a NANDI
   AI installation's server status (each server up or down, its response time and certificate, and NANDI's critical
   problems and warnings) into the pushed value `nandi`, shown by a Pushed value widget with that key. Read only while

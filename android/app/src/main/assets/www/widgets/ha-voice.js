@@ -435,7 +435,12 @@ W['ha-voice'] = {
     function startListening() {
       disarmWake();
       if (!bridge.canListen()) { said.textContent = ''; note.textContent = t('w.dictate.unavailable'); return; }
-      session = bridge.listen(String(o.language || '').trim(), o.offline === true) || 0;
+      const lang = String(o.language || '').trim();
+      // names to hear right ("NextGen", not "Next 10"); an older app has only listen()
+      const words = Array.isArray(o.words) ? o.words.filter((w) => typeof w === 'string' && w.trim()).slice(0, 50) : [];
+      session = (words.length && bridge.listenFor
+        ? bridge.listenFor(lang, o.offline === true, JSON.stringify(words))
+        : bridge.listen(lang, o.offline === true)) || 0;
       if (!session) return;
       dictationSessions.set(session, onSpeech);
       refreshWatch();

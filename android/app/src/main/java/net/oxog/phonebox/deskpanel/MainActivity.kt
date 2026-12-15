@@ -1649,6 +1649,14 @@ class MainActivity : Activity(), SensorEventListener {
             return dictation.start(lang.take(20).filter { it.isLetterOrDigit() || it == '-' }, offline)
         }
 
+        /** Voice widget: as [listen], and [words] (a JSON array) names the recognizer should favour, such as "NextGen". */
+        @JavascriptInterface
+        fun listenFor(key: String, lang: String, offline: Boolean, words: String): Int {
+            if (!ok(key)) return 0
+            if (wakeWordLazy.isInitialized()) wakeWord.stop(0) // the question's recognizer needs the microphone
+            return dictation.start(lang.take(20).filter { it.isLetterOrDigit() || it == '-' }, offline, SpeechWords.parse(words))
+        }
+
         /** Voice widget: true when this app can listen for the wake word ("Nandi Ji") on the phone. */
         @JavascriptInterface
         fun canHearWakeWord(key: String): Boolean = ok(key) && wakeWord.available

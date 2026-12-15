@@ -14,6 +14,11 @@ namespace PhoneBox.Agent;
 public sealed class NandiVoice(ConfigStore config, ILogger<NandiVoice> log) : IDisposable
 {
     public const string AssistantOption = "assistant", Assistant = "nandi";
+    /** NANDI's application names, for the phone's recognizer to favour when the widget lists none of its own. */
+    public static readonly string[] SpokenNames =
+        ["Nandi", "NextGen", "NextGen CRM", "NextGen ERP", "Pabitra", "Pabitra ERP", "Whroom", "Sneho", "Sneho Foundation",
+         "Chromatics", "AccoliX", "Axiom ERP", "SSRMSD", "Subhajyoti", "Sri Ram Sena", "WHM", "cPanel", "ERP", "CRM"];
+
     public const int MaxTextChars = 1000, MaxReplyChars = 1500, MaxResponseBytes = 64 * 1024;
     /// <summary>Inside the phone's 40 s: NANDI itself gives the AI 30 s.</summary>
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(36);
