@@ -23,9 +23,9 @@ MIN_HIT = 0.6
 
 
 def grammar(model):
-    usable = [p for p in PHRASES if all(model.find_word(w) >= 0 for w in p.split())]
+    usable = [p for p in PHRASES if all(model.vosk_model_find_word(w) >= 0 for w in p.split())]
     for p in PHRASES:
-        missing = [w for w in p.split() if model.find_word(w) < 0]
+        missing = [w for w in p.split() if model.vosk_model_find_word(w) < 0]
         print(f"phrase {p!r}: {'ok' if not missing else 'missing ' + ' '.join(missing)}")
     return usable
 
@@ -65,6 +65,8 @@ def run(model, phrases, path):
 def main():
     vosk.SetLogLevel(-1)
     model = vosk.Model(sys.argv[1])
+    for w in os.environ.get('WAKE_PROBE', '').split():
+        print(f'word {w!r}: {model.vosk_model_find_word(w)}')
     phrases = grammar(model)
     if not phrases:
         sys.exit("no wake phrase is in this model's vocabulary")

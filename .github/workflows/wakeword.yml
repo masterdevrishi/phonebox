@@ -18,8 +18,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { model: vosk-model-small-hi-0.22, phrases: "नंदी जी,नन्दी जी,नंदि जी" }
-          - { model: vosk-model-small-en-in-0.4, phrases: "nandi ji,nandy ji,nandi g" }
+          - { model: vosk-model-small-hi-0.22, phrases: "नंदी जी,नन्दी जी,नंदि जी", probe: "नंदी नन्दी नंदि नंदीजी जी जि नन्दि नंदी_जी" }
+          - { model: vosk-model-small-en-in-0.4, phrases: "nandi ji,nandy ji,nandi g", probe: "nandi nandy nandini nandhi ji g gee jee" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Tools
@@ -37,4 +37,5 @@ jobs:
       - name: Check
         env:
           WAKE_PHRASES: ${{ matrix.phrases }}
+          WAKE_PROBE: ${{ matrix.probe }}
         run: python3 tools/test-wakeword.py ${{ matrix.model }} wav
