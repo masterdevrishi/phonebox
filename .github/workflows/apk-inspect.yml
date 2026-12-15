@@ -1,0 +1,21 @@
+name: apk-inspect
+on:
+  push:
+    branches: [wake-debug]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: phonebox-apk
+          run-id: 49552554633
+          github-token: ${{ github.token }}
+      - run: |
+          ls -la
+          unzip -l app-debug.apk | grep -E "wakeword|\.so$" | head -60
+          unzip -l app-debug.apk | grep -c "assets/wakeword-model/" || true
+          unzip -p app-debug.apk assets/www/widgets/ha-voice.js | grep -c wakeWordListen || true
