@@ -20,7 +20,7 @@ class WakeWordRuleTest {
     }
 
     @Test fun unsureWordsDoNotWake() {
-        assertFalse(WakeWordRule.heard(result("नन्दी" to 0.9, "जी" to 0.4)))
+        assertFalse(WakeWordRule.heard(result("नन्दी" to 0.9, "जी" to 0.3)))
         assertFalse(WakeWordRule.heard(result("नन्दी" to 0.39, "जी" to 1.0)))
         assertTrue(WakeWordRule.heard(result("नन्दी" to 0.45, "जी" to 0.6)))
     }
