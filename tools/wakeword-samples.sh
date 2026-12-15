@@ -38,6 +38,14 @@ Hello, how are you doing today
 Please send the invoice to the client by Monday
 The server is running fine and the backup finished
 Candy and handy are nice words
+पंडित जी को बुलाओ
+शिंदे जी से बात करो
+नंदू भैया कहाँ हो
+सुंदर जी आ गए
+कुंडी लगा दो और भिंडी लाओ
+मंदी का दौर चल रहा है
+चांदी के दाम बढ़ गए
+जी हाँ, बिल्कुल
 TEXT
 # room noise with no speech
 ffmpeg -loglevel error -y -f lavfi -i "anoisesrc=d=6:c=pink:a=0.05" -ar 16000 -ac 1 -sample_fmt s16 "$out/neg-noise-pink.wav"

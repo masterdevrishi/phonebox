@@ -16,9 +16,10 @@ import wave
 
 import vosk
 
-# Kept in step with WakeWord.kt (PHRASES, MIN_CONF).
-PHRASES = os.environ.get("WAKE_PHRASES", "नंदी जी,नन्दी जी,नंदि जी").split(",")
-MIN_CONF = 0.6
+# Kept in step with WakeWordRule.kt (PHRASES, DECOYS, MIN_CONF).
+PHRASES = os.environ.get("WAKE_PHRASES", "नंदी जी,नन्दी जी").split(",")
+DECOYS = os.environ.get("WAKE_DECOYS", "").split()
+MIN_CONF = float(os.environ.get("WAKE_MIN_CONF", "0.6"))
 MIN_HIT = 0.6
 
 
@@ -27,6 +28,10 @@ def grammar(model):
     for p in PHRASES:
         missing = [w for w in p.split() if model.vosk_model_find_word(w) < 0]
         print(f"phrase {p!r}: {'ok' if not missing else 'missing ' + ' '.join(missing)}")
+    missing = [w for w in DECOYS if model.vosk_model_find_word(w) < 0]
+    if missing:
+        sys.exit("decoys not in this model's vocabulary: " + " ".join(missing))
+    print(f"decoys: {' '.join(DECOYS) or 'none'}; MIN_CONF {MIN_CONF}")
     return usable
 
 
@@ -50,7 +55,7 @@ def said(result):
 def run(model, phrases, path):
     with wave.open(str(path)) as f:
         assert f.getframerate() == 16000 and f.getnchannels() == 1 and f.getsampwidth() == 2, path
-        rec = vosk.KaldiRecognizer(model, 16000, json.dumps(phrases + ["[unk]"], ensure_ascii=False))
+        rec = vosk.KaldiRecognizer(model, 16000, json.dumps(phrases + DECOYS + ["[unk]"], ensure_ascii=False))
         rec.SetWords(True)
         heard, texts, seconds = False, [], f.getnframes() / 16000
         while True:

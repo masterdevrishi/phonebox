@@ -2598,6 +2598,9 @@ html.beat-3 .dc-mic.on { opacity: .7; }
 .w.ha-voice .dc-mic .ico { width: 45%; height: 45%; }
 .w.ha-voice .dc-text { width: calc(100% - 20px); margin-inline: 10px; max-height: 28cqh; }
 .w.ha-voice .dc-note { max-height: 18cqh; overflow: hidden; }
+/* wake word on ("Nandi Ji"): a ring round the microphone, and the hint where no message shows */
+.w.ha-voice.waking .dc-mic { box-shadow: 0 0 0 3px var(--accent, #5865f2); }
+.w.ha-voice.waking .dc-note:empty::before { content: attr(data-wake); }
 @container (max-height: 120px) {
   .w.ha-voice .dc-mic { width: min(84px, 64cqw, 64cqh); height: min(84px, 64cqw, 64cqh); }
   .w.ha-voice .dc-text { max-height: 22cqh; margin-top: 2px; font-size: 11px; }

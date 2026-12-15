@@ -16055,6 +16055,15 @@
     STRINGS[lang] = { ...(STRINGS[lang] || {}), 'w.haVoice.controlOff': text };
   }
 
+  // The voice widget's wake word ("Nandi Ji"); other languages show the English text
+  const HA_VOICE_WAKE = {
+    en: ['Say “Nandi Ji”', 'Tap the microphone once to let the phone listen for “Nandi Ji”', 'Update the PhoneBox phone app to use the wake word'],
+    hi: ['“Nandi Ji” बोलें', '“Nandi Ji” सुनने के लिए फ़ोन को अनुमति दें: माइक्रोफ़ोन पर एक बार टैप करें', 'वेक वर्ड के लिए PhoneBox फ़ोन ऐप अपडेट करें'],
+  };
+  for (const [lang, [hint, permission, update]] of Object.entries(HA_VOICE_WAKE)) {
+    STRINGS[lang] = { ...(STRINGS[lang] || {}), 'w.haVoice.wakeHint': hint, 'w.haVoice.wakePermission': permission, 'w.haVoice.wakeUpdate': update };
+  }
+
   const HA_SETTINGS_STRINGS = {
     en: ['To process voice commands, configure an <b>Assistant</b> in Home Assistant. Without this setup, the widget can receive commands but cannot interpret or execute the requested actions.', 'Set up Home Assistant Assist', 'Checking…', 'Could not check', 'For the <b>Home Assistant</b> widget. Create a token in Home Assistant › your profile › Security › <i>Long-lived access tokens</i>. The token stays on this computer; the phone only sees the entities its widgets list. (Home Assistant can also push values and notifications to the panel, see Webhooks.)'],
     tr: ['Sesli komutları işlemek için Home Assistant\'ta bir <b>Assistant</b> yapılandırın. Bu kurulum olmadan widget komutları alabilir ancak yorumlayamaz veya istenen işlemleri gerçekleştiremez.', 'Home Assistant Assist’i kur', 'Kontrol ediliyor…', 'Kontrol edilemedi', '<b>Home Assistant</b> widget\'ı için. Home Assistant › profiliniz › Güvenlik › <i>Uzun ömürlü erişim belirteçleri</i> bölümünden bir belirteç oluşturun. Belirteç bu bilgisayarda kalır; telefon yalnızca widget\'ların listelediği varlıkları görür. (Home Assistant ayrıca değerleri ve bildirimleri panoya gönderebilir, Webhooks bölümüne bakın.)'],

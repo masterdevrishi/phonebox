@@ -1,10 +1,12 @@
 import { API, PANEL_HEADERS, bridge, curPage, h, haptic, icon, pages, t } from '../main.js';
 import { W } from '../registry.js';
-import { dictationErrors, dictationSessions } from './dictation-session.js';
+import { dictationErrors, dictationSessions, wakeSessions } from './dictation-session.js';
 
 // Tap-to-talk for Home Assistant: the existing Android Dictation recognizer provides one-shot STT.
 const MAX_CHARS = 1000;
 const VOICE_REQUEST_TIMEOUT_MS = 40_000;
+// Wake word: after a microphone error, try again this much later (a permission error waits for a tap instead)
+const WAKE_RETRY_MS = 15_000;
 const haVoiceSpeechHandlers = new Set();
 let haVoiceSpeechOwner = null;
 window.onHaVoiceSpeechChanged = (active) => {
@@ -54,6 +56,13 @@ W['ha-voice'] = {
     const TTS_CLEAR_MS = 3000;
     const can = !!(bridge && bridge.listen && bridge.canListen);
     const visible = () => !document.body.classList.contains('night') && pages[curPage] === page && !box.closest('.stack-item:not(.active)');
+    // Wake word ("Nandi Ji", option `wake`): the phone listens offline for the phrase only, while this page is on
+    // screen and the widget is idle; hearing it does what a tap on the microphone does.
+    const wakeWanted = o.wake === true && o.control === true;
+    const canWake = wakeWanted && can && !!(bridge.wakeListen && bridge.canWake && bridge.canWake());
+    let wakeId = 0;
+    let wakeRetryAt = 0;
+    note.dataset.wake = t('w.haVoice.wakeHint');
 
     const clearSuccessTimer = () => {
       if (successTimer) clearTimeout(successTimer);
@@ -80,7 +89,7 @@ W['ha-voice'] = {
     };
 
     const refreshWatch = () => {
-      const active = alive && (session || processing || speechActive);
+      const active = alive && (session || processing || speechActive || canWake);
       if (active && !watch) watch = setInterval(guard, 500);
       else if (!active && watch) { clearInterval(watch); watch = 0; }
     };
@@ -109,8 +118,43 @@ W['ha-voice'] = {
       speechActive = false;
       refreshWatch();
     };
+    const disarmWake = () => {
+      if (wakeId) {
+        wakeSessions.delete(wakeId);
+        bridge.wakeStop(wakeId);
+      }
+      wakeId = 0;
+      box.classList.remove('waking');
+    };
+    const armWake = () => {
+      if (!canWake || wakeId || !alive || session || processing || activeController || speechActive || Date.now() < wakeRetryAt) return;
+      wakeId = bridge.wakeListen() || 0;
+      if (wakeId) wakeSessions.set(wakeId, onWake);
+    };
+    function onWake(kind, error, id) {
+      if (!alive || id !== wakeId) return;
+      if (kind === 'ready') { box.classList.add('waking'); return; }
+      wakeSessions.delete(id);
+      wakeId = 0;
+      box.classList.remove('waking');
+      if (kind === 'heard') {
+        if (!visible()) { guard(); return; }
+        haptic();
+        startListening();
+      } else if (kind === 'error') {
+        // no microphone permission yet: a tap on the microphone asks for it, and arms the wake word again;
+        // a model that would not load does not get better by trying again; a busy microphone may
+        wakeRetryAt = error === 'mic' ? Date.now() + WAKE_RETRY_MS : Infinity;
+        if (error !== 'mic') {
+          clearTemporaryResponse();
+          note.textContent = t(error === 'permission' ? 'w.haVoice.wakePermission' : 'w.haVoice.wakeUpdate');
+        }
+      }
+      // "stopped": the panel paused or a question started; the next check arms it again when the widget is idle
+    }
     const guard = () => {
-      if (visible()) { refreshWatch(); return; }
+      if (visible()) { armWake(); refreshWatch(); return; }
+      disarmWake();
       if (session) {
         bridge.cancelListening(session);
         endListening();
@@ -362,23 +406,33 @@ W['ha-voice'] = {
         scheduleResponseClear(++requestGeneration, RESPONSE_CLEAR_MS);
         return;
       }
+      if (wakeRetryAt === Infinity) wakeRetryAt = 0; // the tap asks for the microphone; the wake word may try again
       invalidateRequest();
       clearTemporaryResponse();
       if (speechActive) stopSpeech();
       if (session) { bridge.stopListening(session); return; }
+      startListening();
+    };
+
+    // The question itself, with the phone's usual recognizer (a tap on the microphone, or the wake word heard)
+    function startListening() {
+      disarmWake();
       if (!bridge.canListen()) { said.textContent = ''; note.textContent = t('w.dictate.unavailable'); return; }
       session = bridge.listen(String(o.language || '').trim(), o.offline === true) || 0;
       if (!session) return;
       dictationSessions.set(session, onSpeech);
       refreshWatch();
       mic.classList.add('on');
-    };
+    }
 
     if (!can) mic.setAttribute('aria-description', t('w.haVoice.update'));
+    else if (wakeWanted && !canWake) note.textContent = t('w.haVoice.wakeUpdate');
+    refreshWatch();
 
     return {
       update() { guard(); },
       destroy() {
+        disarmWake();
         alive = false;
         if (session) {
           bridge.cancelListening(session);
