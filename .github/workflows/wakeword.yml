@@ -3,9 +3,9 @@ name: wakeword
 # The phone app's wake word ("Nandi Ji", WakeWord.kt): runs the app's rule over synthetic speech with the same model.
 on:
   push:
-    branches: [nandi-wake]
+    branches: [nandi-wake, wake-fix]
   pull_request:
-    paths: ['android/app/src/main/java/net/oxog/phonebox/deskpanel/WakeWord*.kt', 'android/app/build.gradle.kts', 'tools/test-wakeword.py', 'tools/wakeword-samples.sh', '.github/workflows/wakeword.yml']
+    paths: ['android/app/src/main/java/net/oxog/phonebox/deskpanel/WakeWord*.kt', 'android/app/build.gradle.kts', 'android/app/src/androidTest/java/net/oxog/phonebox/deskpanel/WakeWordModelTest.kt', 'tools/test-wakeword.py', 'tools/wakeword-samples.sh', '.github/workflows/wakeword.yml']
   workflow_dispatch:
 
 permissions:
@@ -29,3 +29,38 @@ jobs:
         run: bash tools/wakeword-samples.sh wav
       - name: Check
         run: python3 tools/test-wakeword.py vosk-model-small-hi-0.22 wav
+
+  # The same on an Android emulator: Vosk's native library, the model packed into the app, the app's grammar and rule
+  # (android/app/src/androidTest/.../WakeWordModelTest.kt). The microphone itself can't be tested here.
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Speech for the test
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq espeak-ng ffmpeg
+          d=android/app/src/androidTest/assets
+          say() { espeak-ng -v hi -s 150 -w /tmp/s.wav "$2" && ffmpeg -loglevel error -y -i /tmp/s.wav -af "adelay=400|400,apad=pad_dur=1" -ar 16000 -ac 1 -f s16le "$d/$1"; }
+          say wake-pos.raw "नंदी जी"
+          say wake-neg.raw "गांधी जी का जन्मदिन दो अक्टूबर को है"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Test on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          disable-animations: true
+          working-directory: android
+          script: |
+            chmod +x gradlew
+            ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=net.oxog.phonebox.deskpanel.WakeWordModelTest --no-daemon --console=plain || { adb logcat -d -s WakeWordModelTest:I TestRunner:* AndroidRuntime:E | tail -80; exit 1; }
+            adb logcat -d -s WakeWordModelTest:I | tail -20
