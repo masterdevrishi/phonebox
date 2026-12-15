@@ -1,5 +1,20 @@
 const { test, expect } = require('@playwright/test');
 
+test('an unknown Settings icon draws the default shape', async ({ page }) => {
+  await page.goto('/settings/');
+  expect(await page.evaluate(() => {
+    const drawing = icon('missing-test-icon');
+    return { name: drawing.dataset.icon, hasPath: !!drawing.querySelector('path') };
+  })).toEqual({ name: 'circle-dot', hasPath: true });
+});
+
+test('Settings draws the hourglass, monitor and pause icons', async ({ page }) => {
+  await page.goto('/settings/');
+  const drawings = await page.evaluate(() => [...rich('⏳ 🖥️ ⏸️').querySelectorAll('svg')]
+    .filter(svg => svg.querySelector('path')).map(svg => svg.dataset.icon));
+  expect(drawings).toEqual(['hourglass', 'monitor', 'pause']);
+});
+
 async function editTheme(page) {
   await page.goto('/settings/#general');
   const theme = page.locator('[data-bind="display.theme"]');
@@ -48,6 +63,18 @@ test('a hook button asks to save first while the settings have unsaved changes',
   });
   expect(sent, 'the agent would install with the saved "Also watch Cursor in WSL", not the one on the page').toEqual([]);
   await expect(page.locator('#toast')).toHaveText('Save your changes first');
+});
+
+test('confirm high-risk Allow with a second tap is on by default and saves when turned off', async ({ page }) => {
+  await page.goto('/settings/#general');
+  const box = page.locator('[data-bind="display.confirmHighRiskSecondTap"]');
+  await expect(box).toBeChecked();
+  await box.uncheck();
+  await expect(page.locator('#save')).toBeEnabled();
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toBeDisabled();
+  await page.goto('/settings/#general');
+  await expect(page.locator('[data-bind="display.confirmHighRiskSecondTap"]')).not.toBeChecked();
 });
 
 test('a settings transport failure reports the error and keeps the draft', async ({ page }) => {

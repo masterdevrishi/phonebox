@@ -128,3 +128,79 @@ test('the quiet time counts from the last tap or the last reaction, whichever ca
   });
   expect(out).toEqual(['free', 'free', 'sleep']);
 });
+
+test('what the AI does: a fresh result first, then the busy session that moved last', async ({ page }) => {
+  const out = await page.goto('/panel/').then(() => page.evaluate(async () => {
+    const { aiActivity, toolActivity } = await import('/panel/widgets/pet-activity.js');
+    const claude = (activity, status = 'busy', since = 1) => ({ id: 'claude:a', tool: 'claude', status, since, activity });
+    const codex = { id: 'codex:b', tool: 'codex', status: 'busy', since: 5, lastTool: 'exec_command' };
+    return {
+      tools: ['Read', 'grep_search', 'WebFetch', 'update_plan', 'Edit', '', undefined].map(toolActivity),
+      // the agent puts Claude Code's activity on its row
+      reading: aiActivity([claude('reading')]),
+      // the session that moved last speaks: Codex by its last tool
+      latest: aiActivity([claude('reading', 'busy', 1), codex]),
+      // a result shows even after the turn ended, and wins over a busy session
+      result: aiActivity([claude('tests_ok', 'idle'), codex]),
+      // no activity on a busy Claude row (no hooks): thinking
+      noHook: aiActivity([claude(undefined)]),
+      // an idle session's leftover activity says nothing
+      idle: aiActivity([claude('reading', 'idle')]),
+      none: aiActivity(undefined),
+    };
+  }));
+  expect(out.tools).toEqual(['reading', 'reading', 'searching', 'thinking', 'working', 'thinking', 'thinking']);
+  expect(out.reading).toEqual({ act: 'reading', tool: 'claude', id: 'claude:a' });
+  expect(out.latest).toEqual({ act: 'working', tool: 'codex', id: 'codex:b' });
+  expect(out.result).toEqual({ act: 'tests_ok', tool: 'claude', id: 'claude:a', mark: null });
+  expect(out.noHook).toEqual({ act: 'thinking', tool: 'claude', id: 'claude:a' });
+  expect(out.idle).toBeNull();
+  expect(out.none).toBeNull();
+});
+
+test('listening, test results and the AI\'s activity in the priority list', async ({ page }) => {
+  const out = await run(page, ({ petMood, petOptions }) => {
+    const opts = petOptions({});
+    const now = 1_000_000;
+    const act = (a) => ({ act: a, tool: 'claude' });
+    return {
+      // the Listen widget wins over the AI's work, but not over a waiting session or a hot computer
+      listenOverWork: petMood({ listening: 'pc', aiBusy: true, aiAct: act('working') }, opts, now),
+      waitingOverListen: petMood({ listening: 'pc', aiWaiting: true }, opts, now).reason,
+      hotOverListen: petMood({ listening: 'pc', cpu: 99 }, opts, now).reason,
+      listenMusicOff: petMood({ listening: 'pc', aiBusy: true, aiAct: act('working') }, petOptions({ reactMusic: false }), now).reason,
+      testsOk: petMood({ aiBusy: true, aiAct: act('tests_ok') }, opts, now),
+      error: petMood({ aiAct: act('error') }, opts, now),
+      busy: petMood({ aiBusy: true, aiAct: act('reading') }, opts, now),
+      aiOff: petMood({ aiBusy: true, aiAct: act('tests_ok') }, petOptions({ reactAi: false }), now).reason,
+      quota: petMood({ quotaMax: 95 }, opts, now).reason,
+    };
+  });
+  expect(out.listenOverWork).toEqual({ mood: 'headphones', reason: 'listening' });
+  expect(out.listenMusicOff).toBe('ai-busy');
+  expect(out.waitingOverListen).toBe('ai-waiting');
+  expect(out.hotOverListen).toBe('pc-hot');
+  expect(out.testsOk).toMatchObject({ mood: 'happy', reason: 'ai-tests-ok' });
+  expect(out.error).toMatchObject({ mood: 'sad', reason: 'ai-error' });
+  expect(out.busy).toEqual({ mood: 'focused', reason: 'ai-busy', act: { act: 'reading', tool: 'claude' } });
+  expect(out.aiOff).toBe('free');
+  expect(out.quota).toBe('quota-high');
+});
+
+test('a result lasts its moment on this screen, even when the session list stops changing', async ({ page }) => {
+  const out = await page.goto('/panel/').then(() => page.evaluate(async () => {
+    const { readSignals } = await import('/panel/widgets/pet-mood.js');
+    const sessions = [{ id: 'claude:a', tool: 'claude', status: 'busy', since: 1, activity: 'tests_ok' }];
+    let r = readSignals({ sessions }, null, 1000);
+    const first = r.signals.aiAct.act;
+    r = readSignals({ sessions }, r.memory, 4000);   // the same frame read again: the moment does not start over
+    const during = r.signals.aiAct.act;
+    r = readSignals({ sessions }, r.memory, 5000);   // offline, the same list: the result is over, the session still works
+    const after = r.signals.aiAct.act;
+    // a second result (a new mark from the agent) is a new moment
+    r = readSignals({ sessions: [{ ...sessions[0], activityId: 2 }] }, r.memory, 5500);
+    const second = r.signals.aiAct.act;
+    return { first, during, after, second };
+  }));
+  expect(out).toEqual({ first: 'tests_ok', during: 'tests_ok', after: 'thinking', second: 'tests_ok' });
+});

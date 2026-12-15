@@ -5,13 +5,20 @@
   // Only use the phone with this serial number (null = every connected Android device)
   "deviceSerial": null,
   "ignoredDeviceSerials": [],
+  "blockedPhoneIds": [],
   // Optional on-device battery reminders for manual USB charging
   "charge": { "reminders": false, "reminderAutoDismiss": false },
   "libreHardwareMonitorPort": 8085,
   // Read NVIDIA cards with nvidia-smi (false: never start it; LibreHardwareMonitor or the OS read the GPU instead)
   "nvidiaSmi": true,
+  // Linux Now Playing: optionally trust one HTTP(S) origin for local album art
+  "mediaArtworkOrigin": null,
   // Path to adb.exe (null = searched in PATH, the Android SDK and winget locations)
   "adbPath": null,
+  // Wi-Fi ADB: connect the phones remembered by a manual Connect again when they drop off (their port may change)
+  "wifiAdb": { "autoConnect": false },
+  // Port of the settings page and the local API on 127.0.0.1 (used after a restart; phones are not affected)
+  "port": 8765,
 
   // Weather location (Open-Meteo, no API key required) and the temperature unit: "celsius" or "fahrenheit"
   "weather": { "city": "Tallinn", "lat": 59.437, "lon": 24.745, "unit": "celsius", "model": "" },
@@ -27,6 +34,10 @@
   // "notifications" shows the phone's call, message and app notifications here; "copyCodes" (needs "notifications") puts a
   // one-time code from a message on the clipboard.
   "bridge": { "clipboard": false, "notifications": false, "copyCodes": false },
+  // Linux system notifications forwarded to the panel (off by default). Text is held in memory only and never logged;
+  // it is shown on paired phones only and never persisted on them. "apps" is the allow-list (exact, case-insensitive
+  // match, no wildcards); while it is empty nothing is read. "titleOnly" shows only the title, without the body text.
+  "computerNotifications": { "enabled": false, "apps": [], "titleOnly": false },
 
   // Ping target for the ping metric and the "ping high" rule, every 5 s (empty = off)
   "ping": { "host": "1.1.1.1", "adapters": [] },
@@ -41,9 +52,19 @@
   "gentleShell": { "sessions": false, "shareSessionTitles": false, "phoneApprovals": false },
   // Antigravity chats on the AI sessions widget (off by default)
   "antigravity": { "sessions": false, "shareSessionTitles": false },
-  "vibe": { "sessions": false, "shareSessionTitles": false },
+  "vibe": { "sessions": false, "shareSessionTitles": false, "phoneApprovals": false, "timeoutSec": 90 },
+  // zcode sessions on the AI sessions widget (off by default); "shareSessionTitles" shows each session's own title
+  "zcode": { "sessions": false, "shareSessionTitles": false },
+  // MiniMax Code sessions on the AI sessions widget (off by default); "shareSessionTitles" shows each session's own title
+  "minimaxCode": { "sessions": false, "shareSessionTitles": false },
+  // Command Code sessions on the AI sessions widget (off by default); "shareSessionTitles" shows each session's own title
+  "commandCode": { "sessions": false, "shareSessionTitles": false },
+  // Hermes Agent sessions on the AI sessions widget (off by default); "shareSessionTitles" shows each session's Hermes-written title
+  "hermes": { "sessions": false, "shareSessionTitles": false, "office": false, "shareTaskTitles": false, "taskLimit": 24 },
+  // Cline sessions on the AI sessions widget (off by default); "shareSessionTitles" shows each session's own title
+  "cline": { "sessions": false, "shareSessionTitles": false },
   // Live Codex quotas read through the Codex CLI (off by default; Settings › General › AI quotas & CodexBar)
-  "codexBar": { "codexLiveQuota": false },
+  "codexBar": { "providers": ["claude", "codex", "antigravity", "grok", "vibe"], "codexLiveQuota": false },
   // llama-swap (the local LLM router) stats on the phone: its address (empty = off) and the poll interval in seconds
   "llamaSwap": { "url": "", "refreshSeconds": 60 },
   // Corsair headsets, mice and keyboards on the Device batteries widget (Windows; off by default): the agent asks
@@ -65,9 +86,10 @@
   // "showUsage" puts what the model calls cost on the phone: today's and this month's tokens and credit, plus
   // the busiest models, read from the usage transcripts (aggregates only). Off by default: spending is yours
   // alone, and while it (or "sessions") is off that file is not read at all
-  "workBuddy": { "sessions": false, "showProgress": false, "shareSessionTitles": false, "showUsage": false, "phoneApprovals": false, "onlyWhenAway": false, "timeoutSec": 90, "alwaysAllow": false, "alwaysCountdownSec": 10, "progressDetail": "off" },
-  // App console widget (Windows): keys and dial bindings per app, matched by the focused window's process name
-  "console": { "profiles": [] },
+  "workBuddy": { "sessions": false, "showProgress": false, "shareSessionTitles": false, "showUsage": false, "phoneApprovals": false, "answerElicitations": false, "onlyWhenAway": false, "timeoutSec": 90, "alwaysAllow": false, "alwaysCountdownSec": 10, "progressDetail": "off" },
+  // App console widget (Windows): keys and dial bindings per app, matched by the focused window's process name.
+  // "gameMode" (off) sends the keys as hardware scan codes, for games that ignore ordinary key events (#1647)
+  "console": { "profiles": [], "gameMode": false },
   // Phone mic (Windows, off by default): the phone's microphone played into a virtual cable ("endpoint", e.g. VB-CABLE's CABLE Input),
   // so apps pick the cable's other end as their microphone. Settings › General › Phone mic › Set up turns it on and fetches
   // scrcpy-server 5.0.1 from GitHub if it is missing ("serverPath": null = the copy next to this file)
@@ -79,6 +101,12 @@
   // Ollama quotas: paste an API key (ollama.com/settings/keys) in Settings › General › AI quotas & CodexBar, write-only there;
   // without one the agent uses the OLLAMA_API_KEY environment variable
   "ollama": { "apiKey": null },
+  // Z.ai (GLM Coding Plan) quotas: paste an API key (z.ai) in Settings › General › AI quotas & CodexBar, write-only there;
+  // without one the agent uses the ZAI_API_KEY environment variable
+  "zai": { "apiKey": null },
+  // MiniMax Token Plan quotas: paste a subscription key in Settings › General › AI quotas & CodexBar, write-only there;
+  // without one the agent uses the MINIMAX_API_KEY environment variable (MINIMAX_CN_API_KEY for the China site)
+  "minimax": { "apiKey": null },
   // MQTT broker (off by default; Settings › General › MQTT, see docs/MQTT.md). The agent connects, the phone never sees any of it.
   // "transport" is "tcp" or "websocket" (then "webSocketPath"). A broker with its own certificate is trusted only through "caFile" or
   // "pinnedFingerprint" (SHA-256); there is no way to skip the check. "password" is write-only in Settings. "willRetain" stays off
@@ -105,7 +133,30 @@
   // hold) and "fingerprint" (a self-signed site's certificate SHA-256). Checked every "everySec" (at least 30) seconds, only
   // while a Website status widget or an enabled "a website is down" rule uses the site.
   "websites": { "enabled": false, "everySec": 60, "sites": [] },
+  // Trello for the Task board widget and the "a Trello card is due" rule (off by default; Settings › General › Trello, see
+  // docs/TRELLO.md). "key" and "token" are write-only and never reach the phone; the cards are read only while a Task board
+  // widget or an enabled rule uses them, every 5 minutes, with GET requests to api.trello.com only.
+  "trello": { "enabled": false },
+  // The user's own Gitea server for the Gitea widget (off by default; Settings › General › Gitea, see docs/GITEA.md).
+  // "host" is the server's address (http or https; it never reaches the phone) and "token" an access token (write-only).
+  // The pull requests are read only while a Gitea widget is on an enabled page, every 5 minutes, with GET requests to that
+  // server only.
+  "gitea": { "enabled": false },
+  // Mail (off by default; Settings › General › Mail, see docs/MAIL.md). Each account: "name", "host", "port" (993, or 143
+  // with "startTls"), "username", "password" (write-only; an app password for Gmail) and "folders" (comma-separated,
+  // INBOX when empty). Only unread counts are read, with STATUS, every "everySec" (at least 60) seconds while a Mail
+  // widget or an enabled "unread mail" rule uses the account. TLS is always required and checked.
+  "mail": { "enabled": false, "everySec": 120, "accounts": [] },
+  // Jellyfin widget (off by default; Settings › General › Jellyfin, see docs/JELLYFIN.md): "url" (https, or http to a private
+  // address), "apiKey" (write-only in Settings) and "userId", the user whose lists are shown. None of these go to the phone.
+  "jellyfin": { "enabled": false, "url": null, "apiKey": null, "userId": null, "userName": null },
+  // Computer time (Windows; off by default; Settings › General › Computer time): records how long each app is in front, for
+  // the Computer time widget. The time stops after "idleMin" minutes without the keyboard or the mouse (1 to 60). "ignore":
+  // apps never recorded, such as "chrome" or "Google Chrome". Kept on this computer for 30 days.
+  "computerTime": { "enabled": false, "idleMin": 5, "ignore": [] },
   "mqtt": { "enabled": false, "host": null, "port": 1883, "transport": "tcp", "webSocketPath": "/mqtt", "tls": false, "caFile": null, "pinnedFingerprint": null, "clientId": null, "username": null, "keepAliveSec": 60, "cleanSession": true, "willTopic": null, "willPayload": null, "willQos": 0, "willRetain": false, "subscriptions": [], "actions": [] },
+  // Wi-Fi/Tailscale listener and extra IPv4 routes. Extra addresses must be private LAN or Tailscale addresses.
+  "lan": { "enabled": false, "port": 8766, "extraHosts": [] },
 
   // Night mode: between these times the screen dims and only the clock stays. Tap to wake it for 30 s.
   // torch: a flashlight icon on the night screen (off, flash or screen), turned off after torchMin minutes (1, 5 or 15).
@@ -113,7 +164,7 @@
 
   // Clock seconds, return to the first page after N idle seconds (0 = never), vibrate on session events, a message when a session finishes,
   // switch pages with the phone's volume keys
-  "display": { "eInk": false, "showSeconds": true, "weekStart": "monday", "idleReturnSec": 90, "vibrate": true, "finishToast": true, "finishToastSec": 3, "finishSound": false, "approvalSound": false, "notifySound": false, "finishTone": "rising", "approvalTone": "beeps", "notifyTone": "beeps", "finishSoundVolume": 70, "volumeKeys": true, "pixelShift": false, "controlsTop": false, "controlsSide": "none", "tabletRows": false, "pageBar": "dots", "pageBarSide": "bottom", "idleDimMin": 0, "nightWhenUnreachable": false, "unreachableNightDelayMin": 5, "wakeOnUnlock": false, "lockPhoneWithShortcut": false, "language": "auto", "wallpaper": { "dim": 45, "blur": 0 }, "standby": "off", "standbyGraceSec": 30, "rotationEnabled": false, "rotationSec": 15, "rotationPages": null },
+  "display": { "eInk": false, "noShadows": false, "widgetFill": 100, "showSeconds": true, "weekStart": "monday", "networkSpeedUnit": "bytes", "idleReturnSec": 90, "vibrate": true, "confirmHighRiskSecondTap": true, "finishVibrationPattern": "default", "finishVibrationStrength": "default", "finishToast": true, "finishToastSec": 3, "finishSound": false, "approvalSound": false, "notifySound": false, "finishTone": "rising", "approvalTone": "beeps", "notifyTone": "beeps", "finishSoundVolume": 70, "volumeKeys": true, "pixelShift": false, "pixelShiftDistance": 2, "controlsTop": false, "controlsSide": "none", "tabletRows": false, "pageBar": "dots", "pageBarSide": "bottom", "idleDimMin": 0, "nightWhenUnreachable": false, "unreachableNightDelayMin": 5, "wakeOnUnlock": false, "lockPhoneWithShortcut": false, "language": "auto", "wallpaper": { "dim": 45, "blur": 0 }, "customFontWeights": null, "standby": "off", "standbyGraceSec": 30, "rotationEnabled": false, "rotationSec": 15, "rotationPages": null },
 
   // Plex music control (Caldera Amp or another Plex Companion player): the server address and token, and the player address.
   // None of these go to the phone; the token is sent only to the server, never to the player.
@@ -124,7 +175,9 @@
   "photos": { "source": "folder", "folder": "", "subfolders": true, "immichUrl": "", "immichKey": "", "immichAlbum": "", "immichAlbumName": "" },
   // IP cameras for the Camera widget: { "id", "name", "url": "rtsp://user:password@host:554/…", "transport": "tcp" | "udp", "fps": 1 to 10 (5) }.
   // "ffmpeg": its full path, or empty to find it in PATH. The addresses never go to the phone.
-  "cameras": { "ffmpeg": "", "sources": [] },
+  // "desktop": this computer's screen may be a camera ({ "kind": "desktop" }, Windows; everything on the screen reaches the
+  // phone), off by default; "desktopOverWifi": it also goes over Wi-Fi, not only USB.
+  "cameras": { "ffmpeg": "", "sources": [], "desktop": false, "desktopOverWifi": false },
 
   // Pages in the order they appear on the phone. Each page is a 12 x 6 grid of widgets; the settings page has a
   // visual editor. { "template": "<id>" } creates a page from templates.json (home, ai, work, system, procs, deck,

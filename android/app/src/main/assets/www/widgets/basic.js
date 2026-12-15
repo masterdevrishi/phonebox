@@ -1,7 +1,7 @@
-import { $, API, D, LEVEL_COLOR, alarmWake, isWorkBuddyApproval, approvals, lightOf, phoneMediaArt, phoneMediaControl, phoneAudio, phoneMute, phoneVolume, setMediaChoice, swapOn, swapPhone, LOCALE, mediaHtml, METRICS, PANEL_HEADERS, PREVIEW, Q_STYLE, S_ORDER, agentClock, ago, api, bridge, averageColor, buildLayout, buzz, cfg, chime, cfgVersion, chart, whiteChartDash, color, cssVar, currentProcessesSort, emit, fillIcon, fmtClock, clockPeriod, fmtDur, fmtHM, fmtMem, fmtReset, fmtTime, fmtValue, gotoProcesses, gpuMem, gpusOf, h, en, haptic, hasProcessesPage, hist, hour12, icon, keyButton, setKeyFace, labelled, levelOf, media, mediaPosMs, metricText, online, openSheet, paceInfo, pad, prRow, pushView, quotaProviders, quotaWanted, r1, swapGb, registerProcessesSorter, renderStatus, ringSvg, setArtColor, configMark, configReadSince, localWriteStored, setMediaState, setVolDragging, shortDur, shortGpu, store, t, tick, toast, volDragging, wxBlock, wxDeg, wxIcon, emo, rich, tp, tpv, quotaText, providersFor, pages, curPage, gotoPageRef } from '../main.js';
+import { $, API, D, LEVEL_COLOR, alarmWake, isWorkBuddyApproval, approvals, lightOf, phoneMediaArt, phoneMediaControl, phoneAudio, phoneMute, phoneVolume, resolveMedia, setMediaChoice, LOCALE, mediaHtml, METRICS, PANEL_HEADERS, PREVIEW, Q_STYLE, S_ORDER, agentClock, ago, api, bridge, averageColor, buildLayout, buzz, cfg, chime, cfgVersion, chart, whiteChartDash, color, cssVar, currentProcessesSort, emit, fillIcon, fmtClock, clockPeriod, fmtDur, fmtHM, fmtMem, fmtReset, fmtTime, fmtValue, gotoProcesses, gpuMem, gpusOf, h, en, haptic, hasProcessesPage, hist, hour12, icon, keyButton, setKeyFace, labelled, levelOf, mediaPosMs, metricText, online, openSheet, paceInfo, pad, prRow, pushView, quotaProviders, quotaWanted, r1, swapGb, registerProcessesSorter, renderStatus, ringSvg, setArtColor, configMark, configReadSince, localWriteStored, setMediaState, setVolDragging, shortDur, shortGpu, store, t, tick, toast, volDragging, wxBlock, wxDeg, wxIcon, emo, rich, tp, tpv, quotaText, providersFor, pages, curPage, gotoPageRef, tapPlayPause, endPlayHold, seekMedia } from '../main.js';
 import { W } from '../registry.js';
 import { weekStartDay } from './time.js';
-import { invalidateDeckState } from './controls.js';
+import { invalidateDeckState, deckState, listenToggleButton } from './controls.js';
 import { parseWidgets } from './stack.js';
 import { every } from './helpers.js';
 
@@ -12,6 +12,66 @@ function bindProcessLink(box, sortTarget) {
     if (!hasProcessesPage()) return;
     haptic();
     gotoProcesses(sortTarget);
+  });
+}
+
+function bindCpuDetails(box) {
+  box.style.cursor = 'zoom-in';
+  box.title = tp('Double-click for CPU hardware details');
+  box.addEventListener('dblclick', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const pc = D.state?.pc;
+    if (!pc) return;
+    haptic();
+    const backdrop = h('div', 'session-backdrop');
+    const panel = h('div', 'session-panel');
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-modal', 'true');
+    const close = h('button', 'session-close', icon('x'));
+    close.setAttribute('aria-label', tp('Close CPU details'));
+    const dismiss = () => {
+      backdrop.remove();
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('phonebox-state', onState);
+    };
+    const onKey = (e) => { if (e.key === 'Escape') dismiss(); };
+    close.addEventListener('click', dismiss);
+    backdrop.addEventListener('click', (e) => { if (e.target === backdrop) dismiss(); });
+    const heading = h('h2', null);
+    const readings = h('div', 'cpu-detail-content');
+    const render = (current) => {
+      if (!current) return;
+      heading.textContent = current.cpuName || tp('CPU');
+      const rows = [
+        [tp('CPU load'), current.cpu != null ? `${Math.round(current.cpu)}%` : tp('Not reported')],
+        [tp('CPU temperature'), current.cpuTemp != null ? `${Math.round(current.cpuTemp)}°C` : tp('Unavailable')],
+        [tp('CPU package power'), current.cpuPower != null ? `${Math.round(current.cpuPower)} W` : tp('Unavailable')],
+        [tp('CPU cores power'), current.cpuCoresPower != null ? `${current.cpuCoresPower.toFixed(1)} W` : tp('Unavailable')],
+        [tp('CPU core voltage'), current.cpuCoreVoltage != null ? `${current.cpuCoreVoltage.toFixed(3)} V` : tp('Unavailable')],
+        [tp('Highest core load'), current.cpuCoreMaxLoad != null ? `${Math.round(current.cpuCoreMaxLoad)}%` : tp('Unavailable')],
+      ];
+      const content = [h('div', 'session-grid cpu-detail-grid', ...rows.map(([label, value]) => h('div', 'session-cell', h('span', null, label), h('strong', null, value))))];
+      if (Array.isArray(current.cpuCores) && current.cpuCores.length) {
+        content.push(h('h3', 'cpu-cores-title', tp('Per-core readings')));
+        const header = h('div', 'cpu-core-row cpu-core-header', h('span', null, tp('Core')), h('span', null, tp('Temperature')), h('span', null, tp('Clock')), h('span', null, tp('Load')));
+        const cores = current.cpuCores.map((core) => h('div', 'cpu-core-row',
+          h('span', null, `#${core.number}`),
+          h('span', null, core.temperature != null ? `${Math.round(core.temperature)}°C` : '—'),
+          h('span', null, core.clockMhz != null ? `${(core.clockMhz / 1000).toFixed(2)} GHz` : '—'),
+          h('span', null, core.load != null ? `${Math.round(core.load)}%` : '—')));
+        content.push(h('div', 'cpu-core-list', header, ...cores));
+      }
+      readings.replaceChildren(...content);
+    };
+    const onState = (e) => render(e.detail?.pc);
+    panel.append(h('div', 'session-panel-head', h('span', null, tp('CPU hardware')), close), heading, readings);
+    render(pc);
+    window.addEventListener('phonebox-state', onState);
+    backdrop.append(panel);
+    document.body.append(backdrop);
+    close.focus();
+    document.addEventListener('keydown', onKey);
   });
 }
 
@@ -66,7 +126,9 @@ W.forecast = {
   create(box, { o }) {
     const daily = o.mode === 'daily';
     const row = h('div', 'fc');
-    box.append(h('div', 'w-title', en(daily ? '7-day forecast' : 'Next hours'), h('span', 'w-sub', '')), row);
+    const title = h('div', 'w-title', en(daily ? '7-day forecast' : 'Next hours'), h('span', 'w-sub', ''));
+    let shownTitle = daily ? '7-day forecast' : 'Next hours';
+    box.append(title, row);
     return {
       update() {
         const w = D.weather;
@@ -102,6 +164,9 @@ W.forecast = {
           }
         }
         row.replaceChildren(...cells);
+        // a narrow widget (or a model with a shorter forecast) shows fewer than 7 days: the title must not promise 7
+        const want = !daily ? 'Next hours' : cells.length >= 7 ? '7-day forecast' : 'Forecast';
+        if (want !== shownTitle) { shownTitle = want; title.firstChild.replaceWith(en(want)); }
       },
     };
   },
@@ -112,7 +177,7 @@ W.forecast = {
 // so the pager scrolls and the press ends in a pointercancel). A mouse drags at once. A tap that does not move counts as
 // a press at that point. Once armed, the drag keeps the finger: the page does not scroll under it.
 const HOLD_MS = 300, HOLD_SLOP = 8;
-function holdDrag(el, { start, move, end, cancel }) {
+function holdDrag(el, { start, move, end, cancel, instant = false }) {
   let p = null; // { id, x, y, armed, timer } while pressed
   const drop = () => { if (p) clearTimeout(p.timer); p = null; };
   const arm = () => {
@@ -128,7 +193,7 @@ function holdDrag(el, { start, move, end, cancel }) {
     if (p?.armed) return; // a second finger leaves the first one's drag alone
     drop();
     p = { id: e.pointerId, x: e.clientX, y: e.clientY, armed: false, timer: 0 };
-    if (e.pointerType === 'mouse') arm(); else p.timer = setTimeout(arm, HOLD_MS);
+    if (instant || e.pointerType === 'mouse') arm(); else p.timer = setTimeout(arm, HOLD_MS);
   });
   el.addEventListener('pointermove', (e) => {
     if (!p || e.pointerId !== p.id) return;
@@ -155,10 +220,18 @@ function holdDrag(el, { start, move, end, cancel }) {
 
 W.media = {
   needs: ['state', 'fast', 'media'], // 'media': the agent reads the players every second while this is on screen
-  create(box, { o }) {
+  create(box, { o, page, w }) {
     box.innerHTML = mediaHtml();
     box.classList.toggle('media-centered', o.align === 'center');
+    box.classList.toggle('media-artwork-fit', o.artworkFit === 'fit');
+    box.classList.toggle('media-no-volume', o.showVolume === false); // the volume row and its mute button stay out
     const q = (s) => box.querySelector(s);
+    const perApp = o.volume === true; // the app's own volume only when this widget opts in (off by default: master volume)
+    const source = ['auto', 'auto-phone', 'phone', 'pc'].includes(o.source) ? o.source : 'auto';
+    box.classList.toggle('phone-song', source === 'phone');
+    const widgetKey = page?.id && w?.id ? `${page.id}/${w.id}` : '';
+    const resolved = () => resolveMedia(source, widgetKey);
+    const current = () => resolved().media;
     const img = q('.art'), vol = q('.volr');
     const sourceIcon = q('.m-source-icon');
     const sourceIcons = {
@@ -166,47 +239,118 @@ W.media = {
       'YouTube Music': '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#ff0033"/><circle cx="12" cy="12" r="6.5" fill="none" stroke="#fff" stroke-width="1.4"/><path d="m10 8.5 5.5 3.5-5.5 3.5z" fill="#fff"/></svg>',
       'Internet Radio': '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 6.8 18.5 2a1 1 0 0 1 .7 1.9L10.8 7H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2.2zm1.8 5.2a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm6 1.5v1.8h4v-1.8h-4zm0 3.2v1.8h4v-1.8h-4z" fill="#38bdf8"/></svg>',
     };
-    let artId = -1, volTimer = 0, volumeRelease = 0;
-    img.addEventListener('load', () => { img.classList.add('on'); setArtColor(averageColor(img)); });
+    let artKey = '', volTimer = 0, volumeRelease = 0, stateGen = 0;
+    // a cover that finishes loading after the media went idle (empty artKey) stays hidden, under the placeholder
+    img.addEventListener('load', () => { if (!artKey) return; img.classList.add('on'); setArtColor(averageColor(img)); });
     img.addEventListener('error', () => img.classList.remove('on'));
     box.querySelectorAll('[data-media]').forEach((btn) => btn.addEventListener('click', async () => {
       haptic();
       const action = btn.dataset.media;
-      if (action === 'playpause' && media) {
-        media.posMs = mediaPosMs(media);
-        media.playing = !media.playing; // optimistic update
-        media.at = performance.now();
-        box.classList.toggle('playing', media.playing);
+      const m = current();
+      let hold = 0;
+      if (action === 'playpause' && m) {
+        // optimistic update: the player can report its old state for a moment after the toggle (Windows hears from
+        // Spotify or a browser a little later), and the readings until then must not switch the button back
+        hold = tapPlayPause(m);
+        box.classList.toggle('playing', m.playing);
       }
-      if (media?.phone) { phoneMediaControl(action); return; } // the phone's own song: its buttons drive the phone, and it tells the panel back
+      if (m?.phone || source === 'phone') { if (m?.phone) phoneMediaControl(action); return; } // the phone's own song: its buttons drive the phone, and it tells the panel back
       try {
         const res = await api('/media/' + action, 'POST');
         if (res && typeof res === 'object' && 'media' in res) setMediaState(res.media);
         invalidateDeckState();
         emit('tick');
-      } catch (_) {}
+      } catch (_) {
+        // the computer did not get it: show the state it last reported instead of holding the tapped one (unless a
+        // newer tap holds its own state by now)
+        endPlayHold(hold);
+      }
     }));
+    // Several players on the computer (Chrome and Spotify, ...): swipe the cover and title sideways, or tap the "1 / 2"
+    // next to the app name, to show the next one. The swipe stays on the widget: it does not turn the page.
+    const top = q('.m-top'), appRow = q('.m-app');
+    const counter = h('button', 'm-players');
+    counter.type = 'button';
+    counter.setAttribute('aria-label', t('w.upNext'));
+    counter.style.cssText = 'margin-left:6px;opacity:.7;font-weight:600;cursor:pointer;padding:0 4px;background:none;border:0;color:inherit;font:inherit';
+    appRow.append(counter);
+    // the card follows the finger, slides out on release and the next player's card slides in from the other side
+    const EASE = 'cubic-bezier(.22,.8,.3,1)';
+    const setTop = (x, alpha, ms) => {
+      top.style.transition = ms ? `transform ${ms}ms ${EASE}, opacity ${ms}ms ${EASE}` : 'none';
+      top.style.transform = x ? `translateX(${x}px)` : '';
+      top.style.opacity = alpha === 1 ? '' : String(alpha);
+    };
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    let switching = false;
+    const selectPlayer = async (step) => {
+      const m = current();
+      if (switching || !perApp || !m || m.phone || !(m.players > 1)) { setTop(0, 1, 220); return; }
+      switching = true;
+      haptic();
+      const w = Math.max(120, top.getBoundingClientRect().width);
+      setTop(-step * w, 0, 180);
+      const asked = api('/media/select?step=' + step, 'POST').catch(() => null);
+      await wait(180);
+      const res = await asked;
+      if (res && typeof res === 'object' && 'media' in res) setMediaState(res.media);
+      invalidateDeckState();
+      emit('tick');
+      setTop(step * w * 0.6, 0, 0);
+      void top.offsetWidth; // start the slide-in from the other side
+      setTop(0, 1, 260);
+      await wait(260);
+      switching = false;
+    };
+    counter.addEventListener('click', (e) => { e.stopPropagation(); selectPlayer(1); });
+    // optional 🎧 at the end of the controls row: the same shared Listen player as the pc-listen widget (#1661),
+    // started by this widget (the agent authorizes a media widget only with its "listen" option on) and kept
+    // across pages only with its own keepPlaying option. Outside .vol so a narrow card (which hides the volume
+    // row) still shows it
+    let listenParts = null;
+    if (o.listen === true && widgetKey) {
+      listenParts = listenToggleButton(widgetKey, o, box, true);
+      listenParts.toggle.classList.add('m-listen');
+      q('.m-controls').appendChild(listenParts.toggle);
+    }
+    let swipe = null;
+    top.addEventListener('pointerdown', (e) => { if (!switching) swipe = { x: e.clientX, y: e.clientY, id: e.pointerId, dragging: false }; });
+    top.addEventListener('pointermove', (e) => {
+      const m = current();
+      if (!swipe || swipe.id !== e.pointerId || !perApp || !(m?.players > 1) || m?.phone) return;
+      const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+      if (!swipe.dragging && Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) swipe.dragging = true;
+      if (swipe.dragging) setTop(dx, Math.max(.35, 1 - Math.abs(dx) / 300), 0);
+    });
+    top.addEventListener('pointerup', (e) => {
+      if (!swipe || swipe.id !== e.pointerId) return;
+      const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+      swipe = null;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) selectPlayer(dx < 0 ? 1 : -1);
+      else setTop(0, 1, 220); // not far enough: spring back
+    });
+    top.addEventListener('pointercancel', () => { swipe = null; setTop(0, 1, 220); });
     // both the computer and the phone play: a two-sided switch shows which one the widget follows
-    q('.m-swap').addEventListener('click', () => { haptic(); setMediaChoice(swapPhone ? 'mac' : 'phone'); });
+    q('.m-swap').addEventListener('click', () => { haptic(); setMediaChoice(resolved().swapPhone ? 'mac' : 'phone', widgetKey); });
     // The position bar is a slider. Holding it (touch, mouse) or moving it with the arrow keys shows a bubble with the time
     // the song will continue from; it seeks on release, not while moving. Meanwhile the once-a-second state and the 250 ms
     // refresh leave the bar alone (see update()).
     const bar = q('.bar'), tip = q('.scrub-tip');
     let scrub = null, seekTimer = 0, ariaSec = -1; // scrub: { id, ms, key } while held
-    const canScrub = () => !!(media && media.durMs > 0 && media.canSeek);
+    const canScrub = (m = current()) => !!(m && m.durMs > 0 && m.canSeek);
     // which song a held bar belongs to: a different one underneath (next track) cancels the scrub instead of seeking it
-    const trackKey = () => (media ? [media.phone ? 'phone' : 'computer', media.app, media.title, media.durMs].join('\n') : ''); // the source too: a pending seek must not follow a switch to the other one
+    const trackKey = (m = current()) => (m ? [m.phone ? 'phone' : 'computer', m.app, m.title, m.durMs].join('\n') : ''); // the source too: a pending seek must not follow a switch to the other one
     const paintAria = (ms) => {
       bar.setAttribute('aria-valuenow', Math.round(ms / 1000));
       bar.setAttribute('aria-valuetext', fmtTime(ms));
     };
-    const nowMs = () => mediaPosMs(media);
-    const msFrom = (clientX) => {
+    const nowMs = (m = current()) => mediaPosMs(m);
+    const msFrom = (clientX, m = current()) => {
       const r = bar.getBoundingClientRect();
-      return Math.round(Math.min(1, Math.max(0, (clientX - r.left) / r.width)) * media.durMs);
+      return Math.round(Math.min(1, Math.max(0, (clientX - r.left) / r.width)) * m.durMs);
     };
-    const paintScrub = (ms) => {
-      const pct = (ms / media.durMs) * 100;
+    const paintScrub = (ms, m = current()) => {
+      const pct = (ms / m.durMs) * 100;
       q('.fill').style.width = pct + '%';
       q('.m-pos').textContent = tip.textContent = fmtTime(ms);
       bar.style.setProperty('--tip', pct + '%');
@@ -220,38 +364,45 @@ W.media = {
       const ms = Math.round(scrub.ms);
       scrub = null;
       bar.classList.remove('scrubbing');
-      if (!commit || !canScrub() || key !== trackKey()) return; // checked again: the song may have changed since it was held
+      const m = current();
+      if (!commit || !canScrub(m) || key !== trackKey(m)) return; // checked again: the song may have changed since it was held
       haptic();
-      // the bar stays where it was put until the agent has caught up: its next samples still hold the old position
-      media.posMs = ms; media.at = performance.now(); media.hold = performance.now() + 2500;
-      if (media.phone) phoneMediaControl('seek', ms);
+      // the bar stays where it was put until the agent has caught up: its next samples still hold the old position (and
+      // a play/pause hold that is still pending ends at this position, not at the one reported before the seek)
+      seekMedia(ms, m);
+      if (m.phone) phoneMediaControl('seek', ms);
       else api('/media/seek?ms=' + ms, 'POST').catch(() => {});
     };
-    const startScrub = (id, ms) => { scrub = { id, ms, key: trackKey() }; bar.classList.add('scrubbing'); paintScrub(ms); };
+    const startScrub = (id, ms, m = current()) => { scrub = { id, ms, key: trackKey(m) }; bar.classList.add('scrubbing'); paintScrub(ms, m); };
     const dropBar = holdDrag(bar, {
       start: (x) => {
-        if (!canScrub()) return false;
+        const m = current();
+        if (!canScrub(m)) return false;
         clearTimeout(seekTimer);
-        startScrub(0, msFrom(x));
+        startScrub(0, msFrom(x, m), m);
       },
-      move: (x) => { if (scrub) { scrub.ms = msFrom(x); paintScrub(scrub.ms); } },
+      move: (x) => { const m = current(); if (scrub && m) { scrub.ms = msFrom(x, m); paintScrub(scrub.ms, m); } },
       end: () => endScrub(true),
       cancel: () => endScrub(false),
     });
     bar.addEventListener('keydown', (e) => {
       const step = { ArrowRight: 5000, ArrowUp: 5000, ArrowLeft: -5000, ArrowDown: -5000, PageUp: 30000, PageDown: -30000 }[e.key];
       if (step === undefined && e.key !== 'Home' && e.key !== 'End') return;
-      if (!canScrub()) return;
+      const m = current();
+      if (!canScrub(m)) return;
       e.preventDefault();
-      const base = scrub ? scrub.ms : nowMs();
-      const ms = e.key === 'Home' ? 0 : e.key === 'End' ? Math.max(0, media.durMs - 1000) : Math.min(media.durMs, Math.max(0, base + step));
-      startScrub(-1, ms);
+      const base = scrub ? scrub.ms : nowMs(m);
+      const ms = e.key === 'Home' ? 0 : e.key === 'End' ? Math.max(0, m.durMs - 1000) : Math.min(m.durMs, Math.max(0, base + step));
+      startScrub(-1, ms, m);
       clearTimeout(seekTimer);
       seekTimer = setTimeout(() => endScrub(true), 350); // a run of key presses seeks once
     });
     const paintVol = (v) => { vol.style.setProperty('--p', v + '%'); q('.vol-val').textContent = v; };
+    let volSend = null, prevVolSend = null;
     const cancelVolumeDrag = () => {
       clearTimeout(volTimer);
+      volSend = null;
+      if (prevVolSend) { const f = prevVolSend; prevVolSend = null; f(); }
       clearTimeout(volumeRelease);
       setVolDragging(vol, false);
     };
@@ -260,11 +411,19 @@ W.media = {
       setVolDragging(vol, true);
       paintVol(vol.value);
       clearTimeout(volTimer);
-      const toPhone = !!media?.phone, level = vol.value; // bound to what the slider showed when it moved
-      volTimer = setTimeout(() => {
-        if (!!media?.phone !== toPhone) return; // the source changed meanwhile: this level was not meant for the other device
-        if (toPhone) phoneVolume(Number(level)); else api('/volume?level=' + level, 'POST').catch(() => {});
-      }, 120);
+      const m = current();
+      const toPhone = !!m?.phone || source === 'phone', level = vol.value, player = m?.app ?? ''; // bound to what the slider showed when it moved
+      volSend = () => {
+        volSend = null;
+        const cur = current();
+        const curPhone = !!cur?.phone || source === 'phone';
+        if (curPhone !== toPhone) return; // the source changed meanwhile: this level was not meant for the other device
+        // the computer player changed meanwhile (Chrome -> Spotify): this level was meant for the one shown, not the new one
+        if (perApp && !toPhone && (cur?.app ?? '') !== player) return; // only an app-volume write is tied to the player; a master write is not
+        prevVolSend = null;
+        if (toPhone) phoneVolume(Number(level)); else api((perApp ? '/media/volume' : '/volume') + '?level=' + level, 'POST').catch(() => {});
+      };
+      volTimer = setTimeout(volSend, 120);
     });
     const releaseVolumeDrag = () => {
       clearTimeout(volumeRelease);
@@ -289,36 +448,52 @@ W.media = {
       vol.dispatchEvent(new Event('input', { bubbles: true }));
     };
     const dropVol = holdDrag(q('.vol-guard'), {
-      start: (x) => { if (vol.closest('.volume-unavailable')) return false; volAt(x); },
+      instant: true,
+      start: (x) => { if (vol.closest('.volume-unavailable')) return false; const pending = volSend; volAt(x); prevVolSend = pending; },
       move: volAt,
       end: () => vol.dispatchEvent(new Event('change', { bubbles: true })),
       cancel: cancelVolumeDrag,
     });
     q('.mute').addEventListener('click', async () => {
       haptic();
-      if (media?.phone) { phoneMute(); setTimeout(() => emit('state'), 150); return; } // the phone's own media volume
-      if ((!D.state?.audio || D.state.audio.canControl === false)) return;
-      try { const a = await api('/volume?op=mute', 'POST'); D.state.audio = a; emit('state'); } catch (_) {}
+      const m = current();
+      if (m?.phone || source === 'phone') { phoneMute(); setTimeout(() => emit('state'), 150); return; } // the phone's own media volume
+      const cur = D.state?.mediaAudio || D.state?.audio;
+      if (!cur || cur.canControl === false) return;
+      try {
+        const gen = stateGen;
+        const a = await api(perApp ? '/media/volume?op=mute' : '/volume?op=mute', 'POST');
+        if (stateGen !== gen) return; // a newer state replaced the player this mute was for: its reply is not this widget's
+        if (!perApp) D.state.audio = a; // a master mute says nothing about the app's own volume
+        else if (a.perApp) D.state.mediaAudio = a;
+        else { D.state.mediaAudio = null; D.state.audio = a; } // the app had no session: the endpoint used master
+        emit('state');
+      } catch (_) {}
     });
 
     return {
       update(kind) {
-        if (scrub && scrub.key !== trackKey()) endScrub(false); // the song changed under the finger
+        const sw = resolved();
+        const m = sw.media;
+        if (scrub && scrub.key !== trackKey(m)) endScrub(false); // the song changed under the finger
         if (kind === 'fast') {
-          if (!media || scrub) return; // while the bar is held it shows the chosen time, not the song's
-          if (media.durMs > 0) {
-            const pos = mediaPosMs(media);
-            q('.fill').style.width = (pos / media.durMs) * 100 + '%';
+          if (!m || scrub) return; // while the bar is held it shows the chosen time, not the song's
+          if (m.durMs > 0) {
+            const pos = mediaPosMs(m);
+            q('.fill').style.width = (pos / m.durMs) * 100 + '%';
             q('.m-pos').textContent = fmtTime(pos);
             if (Math.floor(pos / 1000) !== ariaSec) { ariaSec = Math.floor(pos / 1000); paintAria(pos); } // once a second, not every 250 ms
-          } else if (media.app === 'Internet Radio') {
-            const pos = mediaPosMs(media);
-            q('.fill').style.width = media.playing ? '100%' : '0';
+          } else if (m.app === 'Internet Radio') {
+            const pos = mediaPosMs(m);
+            q('.fill').style.width = m.playing ? '100%' : '0';
             q('.m-pos').textContent = fmtTime(pos);
           }
           return;
         }
-        const m = media, a = m?.phone ? phoneAudio() : D.state?.audio; // the volume row follows the song shown
+        if (kind === 'state') stateGen++;
+        if (listenParts) deckState().then((data) => listenParts.render(data)).catch(() => {});
+        const usePhoneAudio = !!m?.phone || source === 'phone';
+        const a = usePhoneAudio ? phoneAudio() : (perApp ? (D.state?.mediaAudio || D.state?.audio) : D.state?.audio); // the row follows the song shown: the app's own volume only when opted in
         vol.disabled = (!a || a.canControl === false);
         box.classList.toggle('volume-unavailable', (!a || a.canControl === false));
         q('.mute').disabled = (!a || a.canControl === false);
@@ -330,24 +505,31 @@ W.media = {
         // a player that gives no length (Firefox's own MPRIS player on Linux, #932): an empty bar and no times, not a
         // "0:00 / 0:00" that reads as the start of the video; a radio stream keeps its LIVE
         box.classList.toggle('no-length', !!m && !(m.durMs > 0) && m.app !== 'Internet Radio');
-        box.classList.toggle('phone-song', !!m?.phone); // its own song needs no computer: the offline message stays off it
-        q('.m-swap').hidden = !swapOn; // while the phone has a song, also when the computer shows nothing
-        q('.m-swap').classList.toggle('phone', swapPhone);
+        box.classList.toggle('phone-song', !!m?.phone || source === 'phone'); // phone-only / phone tracks need no computer: the offline message stays off
+        q('.m-swap').hidden = !sw.swapOn; // while the phone has a song in an Auto mode, also when the computer shows nothing
+        q('.m-swap').classList.toggle('phone', sw.swapPhone);
         if (!m) {
           endScrub(false);
           box.classList.remove('playing');
           q('.m-app-name').textContent = tp('Media');
+          counter.textContent = '';
+          counter.hidden = true;
+          top.style.touchAction = '';
           sourceIcon.replaceChildren();
           q('.m-title').textContent = t('w.nothingPlaying');
           q('.m-artist').textContent = t('w.pressToResume');
           q('.fill').style.width = '0';
           q('.m-pos').textContent = q('.m-dur').textContent = '0:00';
           ariaSec = -1; paintAria(0); bar.setAttribute('aria-disabled', 'true');
-          if (artId !== 0) { artId = 0; img.classList.remove('on'); setArtColor(null); }
+          if (artKey !== '') { artKey = ''; img.classList.remove('on'); setArtColor(null); }
           return;
         }
         box.classList.toggle('playing', m.playing);
         q('.m-app-name').textContent = m.app || tp('Media');
+        const canSwitch = perApp && !m.phone && m.players > 1;
+        counter.textContent = canSwitch ? `‹ ${(m.playerIndex || 0) + 1} / ${m.players} ›` : '';
+        counter.hidden = !canSwitch;
+        top.style.touchAction = canSwitch ? 'pan-y' : '';
         sourceIcon.innerHTML = sourceIcons[m.app] || '';
         q('.m-title').textContent = m.title || tp('Unknown track');
         q('.m-artist').textContent = [m.artist, m.album].filter(Boolean).join(' · ') || '—';
@@ -363,8 +545,8 @@ W.media = {
         if (m.durMs > 0) {
           bar.setAttribute('aria-valuemax', Math.max(1, Math.round(m.durMs / 1000)));
           bar.setAttribute('aria-disabled', String(!m.canSeek));
-          if (media && !scrub) {
-            const pos = nowMs();
+          if (!scrub) {
+            const pos = nowMs(m);
             q('.fill').style.width = (pos / m.durMs) * 100 + '%';
             q('.m-pos').textContent = fmtTime(pos);
             ariaSec = Math.floor(pos / 1000);
@@ -376,40 +558,52 @@ W.media = {
           bar.setAttribute('aria-disabled', 'true');
           ariaSec = -1; paintAria(0);
         }
-        if (m.artId !== artId) {
-          artId = m.artId;
+        const nextArtKey = m.artId ? `${m.phone ? 'p' : 'c'}:${m.artId}` : '';
+        if (nextArtKey !== artKey) {
+          artKey = nextArtKey;
           const phoneArt = m.artId && m.phone ? phoneMediaArt(m.artId) : '';
           if (phoneArt || (m.artId && !m.phone)) img.src = phoneArt || `${API}/art?id=${m.artId}`;
           else { img.classList.remove('on'); setArtColor(null); }
         }
       },
-      destroy() { dropBar(); dropVol(); endScrub(false); cancelVolumeDrag(); },
+      destroy() { dropBar(); dropVol(); endScrub(false); cancelVolumeDrag(); listenParts?.destroy(); },
     };
   },
 };
+
+function networkScaleFloor(kilobytesPerSec) {
+  // The setting is stored in decimal KB/s regardless of the display units. Zero leaves the scale automatic.
+  const bps = Number.isFinite(kilobytesPerSec) ? kilobytesPerSec * 1000 : 0;
+  return Number.isFinite(bps) && bps > 0 ? bps : 0;
+}
 
 W.stat = {
   needs: ['state'],
   create(box, { o }) {
     const m = METRICS[o.metric] || METRICS.cpu;
-    const c = color(m.color);
+    const floor = m.rate ? networkScaleFloor(o.netMinKBps) : 0;
+    const ram = o.metric === 'ram';
+    if (ram) box.classList.add('stat-ram');
+    let c = color(m.color);
     box.style.setProperty('--c', c);
     const canvas = h('canvas');
     const lbl = h('div', 't-label', tp(m.label));
     const val = h('b', null, '—'), unit = h('small'), sub = h('div', 't-sub', ' ');
     box.append(canvas, lbl, h('div', 't-val', val, unit), sub);
-    if (o.metric === 'cpu' || o.metric === 'ram') bindProcessLink(box, o.metric === 'cpu' ? 'cpu' : 'mem');
+    if (o.metric === 'cpu') bindCpuDetails(box);
+    else if (ram) bindProcessLink(box, 'mem');
     return {
+      theme() { c = color(m.color); box.style.setProperty('--c', c); },
       update() {
         const s = D.state;
         if (!s) return;
-        const [v, u] = metricText(m, s);
+        const load = m.pct?.(s);
+        const [v, u] = ram ? [load == null ? '—' : String(Math.round(load)), tp('%')] : metricText(m, s);
         val.textContent = v;
         unit.textContent = u;
-        const pctVal = m.pct?.(s);
-        lbl.textContent = pctVal != null && (m.label === 'RAM' || m.label === 'SWAP') ? `${tp(m.label === 'RAM' ? 'RAM' : 'SWAP')} (${Math.round(pctVal)}%)` : tp(m.label);
+        if (o.metric === 'swap') lbl.textContent = load == null ? tp(m.label) : `${tp(m.label)} (${Math.round(load)}%)`;
         sub.replaceChildren(h('bdi', null, m.sub?.(s) || ' '));
-        chart(canvas, [{ data: hist[m.hist || o.metric] || hist.cpu, color: c, max: m.max(s) }]);
+        chart(canvas, [{ data: hist[m.hist || o.metric] || hist.cpu, color: c, max: Math.max(floor, m.max(s)) }]);
       },
     };
   },
@@ -423,9 +617,11 @@ W.gauge = {
     const dial = h('div', 'g-dial'), pct = h('div', 'g-val'), sub = h('div', 'g-sub');
     box.append(dial, h('div', 'g-label', tp(m.label)), sub);
     dial.append(pct);
-    if (o.metric === 'cpu' || o.metric === 'ram') bindProcessLink(box, o.metric === 'cpu' ? 'cpu' : 'mem');
+    if (o.metric === 'cpu') bindCpuDetails(box);
+    else if (o.metric === 'ram') bindProcessLink(box, 'mem');
     let svg = null, ring = '';
     return {
+      theme() { box.style.setProperty('--q', color(m.color)); },
       update() {
         const s = D.state;
         if (!s) return;
@@ -459,6 +655,7 @@ W.chart = {
     if (!keys.length) keys.push('cpu');
     const single = keys.length === 1 ? METRICS[keys[0]] : null;
     const isNet = keys.every((k) => k === 'down' || k === 'up');
+    const floor = networkScaleFloor(o.netMinKBps);
     const label = single ? tp(single.name) : isNet ? tp('Network') : keys.map((k) => tp(METRICS[k].name)).join(' · ');
     box.style.setProperty('--c', color((single || METRICS[keys[0]]).color));
     const head = h('div', 's-head', h('span', 's-label', label), h('span', 's-name', ''));
@@ -471,8 +668,10 @@ W.chart = {
       note.title = message;
       box.append(note);
     }
-    if (keys.includes('cpu') || keys.includes('ram')) bindProcessLink(box, keys.includes('cpu') ? 'cpu' : 'mem');
+    if (keys.includes('cpu')) bindCpuDetails(box);
+    else if (keys.includes('ram')) bindProcessLink(box, 'mem');
     return {
+      theme() { box.style.setProperty('--c', color((single || METRICS[keys[0]]).color)); },
       update() {
         const s = D.state;
         if (!s) return;
@@ -507,7 +706,10 @@ W.chart = {
           }));
           head.lastChild.textContent = isNet && s.ping ? tpv('Ping {ms} · loss {loss}%', { ms: s.ping.ms != null ? Math.round(s.ping.ms) + ' ' + tp('ms') : '—', loss: s.ping.lossPct }) : '';
         }
-        chart(canvas, keys.map((k) => ({ data: hist[METRICS[k].hist || k], color: color(METRICS[k].color), max: METRICS[k].max(s) })), { grid: true });
+        chart(canvas, keys.map((k) => {
+          const m = METRICS[k];
+          return { data: hist[m.hist || k], color: color(m.color), max: Math.max(m.rate ? floor : 0, m.max(s)) };
+        }), { grid: true });
       },
     };
   },
@@ -518,8 +720,20 @@ W.meters = {
   create(box) {
     box.style.setProperty('--c', cssVar('--ram'));
     const up = h('span', 's-name');
+    const gpuPicker = h('select', 'meters-gpu-picker');
+    let gpuPickerOptionsKey = null;
+    gpuPicker.setAttribute('aria-label', tp('GPU memory card'));
+    gpuPicker.addEventListener('click', (event) => event.stopPropagation());
+    gpuPicker.addEventListener('change', (event) => {
+      event.stopPropagation();
+      const gpu = gpusOf(D.state)[Number(gpuPicker.value)];
+      if (gpu) store.set('meters-gpu', gpu.name);
+      render(D.state?.pc);
+    });
     const list = h('div', 'meters');
-    box.append(h('div', 's-head', h('span', 's-label', t('w.memory')), up), list);
+    const head = h('div', 's-head', h('span', 's-label', t('w.memory')), up);
+    head.append(gpuPicker);
+    box.append(head, list);
     bindProcessLink(box, 'mem');
     const meter = (name, txt, pct, c) => {
       const e = h('div', 'meter', h('div', 'm-row', h('span', null, name), h('span', null, txt)), h('div', 'track', h('i')));
@@ -527,23 +741,42 @@ W.meters = {
       if (c) e.style.setProperty('--c', c);
       return e;
     };
-    return {
-      update() {
-        const pc = D.state?.pc;
+    const render = (pc) => {
         if (!pc) return;
         const s = pc.uptimeSec, d = Math.floor(s / 86400), hr = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
         up.textContent = tp('Up ') + (d ? t('time.dH', { d, h: hr }) : hr ? t('time.hMin', { h: hr, m }) : t('time.min', { m }));
         const rows = [meter(tp('RAM'), `${r1(pc.ramUsedGb)} / ${Math.round(pc.ramTotalGb)} ${tp('GB')}`, (pc.ramUsedGb / pc.ramTotalGb) * 100)];
         if (pc.swapTotalGb) rows.push(meter(tp('SWAP'), `${swapGb(pc.swapUsedGb)} / ${swapGb(pc.swapTotalGb)} ${tp('GB')}`, (pc.swapUsedGb / pc.swapTotalGb) * 100, cssVar('--swap')));
-        // one row per GPU (the integrated one counts its shared memory); named once there is more than one
         const gpus = gpusOf(D.state);
-        for (const g of gpus) {
-          const m = gpuMem(g);
-          if (m) rows.push(meter(gpus.length > 1 ? `${m.label === 'VRAM' ? 'VRAM' : 'GPU'} · ${shortGpu(g.name)}` : m.label === 'VRAM' ? 'VRAM' : tp('GPU MEMORY'),
-            `${r1(m.used)} / ${Math.round(m.total)} ${tp('GB')}`, (m.used / m.total) * 100, cssVar('--gpu')));
+        const storedName = store.get('meters-gpu', null);
+        let selectedIndex = gpus.findIndex((gpu) => gpu.name === storedName);
+        if (selectedIndex < 0) selectedIndex = Math.max(0, gpus.findIndex((gpu) => /P2200/i.test(gpu.name)));
+        if (selectedIndex === 0 && !/P2200/i.test(gpus[0]?.name || '')) {
+          const discreteIndex = gpus.findIndex((gpu) => !gpu.integrated);
+          if (discreteIndex >= 0) selectedIndex = discreteIndex;
         }
+        const optionsKey = JSON.stringify(gpus.map((gpu) => gpu.name));
+        if (optionsKey !== gpuPickerOptionsKey) {
+          gpuPicker.replaceChildren(...gpus.map((gpu, index) => {
+            const option = h('option', null, shortGpu(gpu.name));
+            option.value = String(index);
+            return option;
+          }));
+          gpuPickerOptionsKey = optionsKey;
+        }
+        const pickerHidden = gpus.length < 2;
+        if (gpuPicker.hidden !== pickerHidden) gpuPicker.hidden = pickerHidden;
+        if (gpus.length && gpuPicker.value !== String(selectedIndex)) gpuPicker.value = String(selectedIndex);
+        const selected = gpus[selectedIndex], gpuMemory = gpuMem(selected);
+        if (gpuMemory) rows.push(meter(`${gpuMemory.label === 'VRAM' ? 'VRAM' : 'GPU'} · ${shortGpu(selected.name)}`,
+          `${r1(gpuMemory.used)} / ${Math.round(gpuMemory.total)} ${tp('GB')}`, (gpuMemory.used / gpuMemory.total) * 100, cssVar('--gpu')));
         const disks = h('div', 'disks', ...(pc.disks || []).map((dk) => meter(dk.name === '/' ? tp('DISK') : dk.name, Math.round((dk.usedGb / dk.totalGb) * 100) + '%', (dk.usedGb / dk.totalGb) * 100, '#94a3b8')));
         list.replaceChildren(...rows, disks);
+    };
+    return {
+      theme() { box.style.setProperty('--c', cssVar('--ram')); },
+      update() {
+        render(D.state?.pc);
       },
     };
   },
@@ -677,21 +910,16 @@ W.quotas = {
           p.updatedAt ? h('span', 'q-upd', fmtDur(Date.now() - p.updatedAt) + ' ago') : null));
         const compact = p.limits.length >= 4;
         const rings = h('div', 'q-rings' + (compact ? ' q-rings-grid' : ''));
+        rings.style.setProperty('--n', String(Math.max(1, p.limits.length)));
         for (const l of p.limits) {
           const pace = paceInfo(l);
           const dial = h('div', 'q-dial');
-          if (compact) {
-            dial.style.width = '86px';
-            dial.style.height = '86px';
-          }
           if (l.percent >= 95 || l.severity === 'critical') dial.style.setProperty('--qc', 'var(--err)');
           else if (l.percent >= 80 || l.severity === 'warning') dial.style.setProperty('--qc', 'var(--warn)');
           dial.innerHTML = ringSvg(l.percent, pace?.elapsed); // numbers only
-          const pctEl = h('div', 'q-pct', String(Math.round(l.percent)), h('small', null, '%'));
-          if (compact) pctEl.style.fontSize = 'calc(22px * var(--widget-font-scale, 1))';
-          dial.appendChild(pctEl);
-          rings.appendChild(h('div', 'q-ring', dial, h('div', 'q-label', quotaText(l.label)), p.id === 'codex' ? h('div', 'q-left', tpv('{n}% left', { n: Math.max(0, Math.round(100 - l.percent)) })) : null, h('div', 'q-reset', fmtReset(l.resetsAt)),
-            pace ? h('div', 'q-pace ' + pace.cls, pace.text) : null));
+          dial.appendChild(h('div', 'q-pct', String(Math.round(l.percent)), h('small', null, '%')));
+          rings.appendChild(h('div', 'q-ring', dial, h('div', 'q-meta', h('div', 'q-label', quotaText(l.label)), p.id === 'codex' ? h('div', 'q-left', tpv('{n}% left', { n: Math.max(0, Math.round(100 - l.percent)) })) : null, h('div', 'q-reset', fmtReset(l.resetsAt) || quotaText(l.resetDescription) || ''),
+            pace ? h('div', 'q-pace ' + pace.cls, pace.text) : null)));
         }
         if (!p.limits.length) rings.appendChild(h('div', 'q-reset', tp('No data')));
         card.append(rings);
@@ -780,6 +1008,7 @@ W.sessions = {
     // Nothing is judged before the first work frame, so the dot is hidden until one arrives: a green dot on a phone
     // that cannot see the computer would claim "all clear" about work it knows nothing about.
     const light = cfg.workBuddy?.sessions === true && cfg.workBuddy.showProgress === true ? h('span', 'wb-light') : null;
+    let openDetail = null;
     if (light) light.hidden = true;
     // The last colour written, not the dataset's: the first paint must name itself to a screen reader even when it is
     // green, which is also the colour a fresh span would carry — a comparison against the DOM would skip that write.
@@ -793,13 +1022,13 @@ W.sessions = {
     const tokens = (n) => n == null ? '—' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n);
     const statusText = (s) => s.status === 'busy' ? t('sess.working') : s.status === 'waiting' ? t('sess.waiting') : s.status === 'shell' ? t('sess.shell') : s.status === 'completed' ? t('sess.completed') : s.status === 'failed' ? t('sess.failed') : s.status === 'stopped' ? t('sess.stopped') : s.status === 'unknown' ? tp('unknown') : s.outcome === 'completed' ? t('sess.completed') : s.outcome === 'failed' ? t('sess.failed') : s.outcome === 'aborted' ? t('sess.aborted') : t('sess.idle');
     // The tool each session comes from: one glyph in the list, a glyph and a name in the details panel.
-    const toolIcon = (tool) => tool === 'claude' ? '✳' : tool === 'codex' ? '◎' : tool === 'cursor' ? '◆' : tool === 'opencode' ? '◈' : tool === 'antigravity' ? Q_STYLE.antigravity.logo : tool === 'grok' ? Q_STYLE.grok.logo : tool === 'workbuddy' ? '❖' : tool === 'pi' ? 'π' : tool === 'gentle-shell' ? '❯' : tool === 'vibe' ? '◇' : '◎';
-    const toolTitle = (tool) => tool === 'claude' ? 'Claude Code' : tool === 'codex' ? 'Codex' : tool === 'cursor' ? 'Cursor' : tool === 'opencode' ? 'OpenCode' : tool === 'antigravity' ? 'Antigravity' : tool === 'grok' ? 'Grok' : tool === 'workbuddy' ? 'WorkBuddy' : tool === 'pi' ? 'Pi' : tool === 'gentle-shell' ? 'Gentle Shell' : tool === 'vibe' ? 'Mistral Vibe' : 'Codex';
+    const toolIcon = (tool) => tool === 'claude' ? '✳' : tool === 'codex' ? '◎' : tool === 'cursor' ? '◆' : tool === 'opencode' ? '◈' : tool === 'antigravity' ? Q_STYLE.antigravity.logo : tool === 'grok' ? Q_STYLE.grok.logo : tool === 'workbuddy' ? '❖' : tool === 'pi' ? 'π' : tool === 'gentle-shell' ? '❯' : tool === 'vibe' ? '◇' : tool === 'zcode' ? '⬡' : tool === 'minimax-code' ? '✻' : tool === 'commandcode' ? '⌘' : tool === 'hermes' ? '☿' : tool === 'cline' ? '⌬' : '◎';
+    const toolTitle = (tool) => tool === 'claude' ? 'Claude Code' : tool === 'codex' ? 'Codex' : tool === 'cursor' ? 'Cursor' : tool === 'opencode' ? 'OpenCode' : tool === 'antigravity' ? 'Antigravity' : tool === 'grok' ? 'Grok' : tool === 'workbuddy' ? 'WorkBuddy' : tool === 'pi' ? 'Pi' : tool === 'gentle-shell' ? 'Gentle Shell' : tool === 'vibe' ? 'Mistral Vibe' : tool === 'zcode' ? 'zcode' : tool === 'minimax-code' ? 'MiniMax Code' : tool === 'commandcode' ? 'Command Code' : tool === 'hermes' ? 'Hermes' : tool === 'cline' ? 'Cline' : 'Codex';
     const ageText = (since) => Date.now() - since < 60_000 ? 'just now' : shortDur(Date.now() - since) + ' ago';
     // A session's title is the main label and the project folder goes under it: Claude Code sends it only while
     // Settings › Claude Code › "Show session titles on the phone" is on, OpenCode only while "Show OpenCode session
-    // titles" is on, and Antigravity only while "Show Antigravity chat titles on the phone" is on; without a title
-    // the folder is the label, as before.
+    // titles" is on, Antigravity only while "Show Antigravity chat titles on the phone" is on, and Hermes only while
+    // "Show Hermes session titles" is on; without a title the folder is the label, as before.
     const titleOf = (s) => s.title || s.project || s.name;
     const folderOf = (s) => (s.title ? s.project : '');
     // A Claude Code chat's recent steps, last exchange and message list. The agent sends them only when Settings › Claude Code
@@ -897,13 +1126,20 @@ W.sessions = {
         const rows = [
           [tp('Hook'), wb == null ? null : wb.installed === true ? tp('installed') : wb.installed === false ? tp('not installed') : null],
           [tp('Agent setting'), wb == null ? null : wb.approvals === true ? tp('on') : wb.approvals === false ? tp('off') : null],
-          // the agent's recent flag is only as fresh as the last frame: when the feed stops, the age
-          // keeps counting and passes the same 90 s window, so an old "recent" turns stale too
-          [tp('Last heartbeat'), beatAge == null ? null : s.recent === false || beatAge > 90 ? tp('stale') : tpv('{n}s ago', { n: beatAge })],
+          // A quiet heartbeat is a long silence, not a finished session — the row's own status
+          // (drawn above) still says "working". Calling it "stale" reads as if the chat had ended,
+          // so show how long ago the last beat was instead, in the panel's own words. Both spellings
+          // use keys every locale already carries: seconds under a minute, minutes/hours/days past
+          // it through the shared shortDur() formatter, so a silent session says "1h 26m ago" rather
+          // than a verdict it cannot back up.
+          [tp('Last heartbeat'), beatAge == null ? null
+            : beatAge < 60 ? tpv('{n}s ago', { n: beatAge })
+            : t('time.ago', { dur: shortDur(beatAge * 1000) })],
         ];
         box.replaceChildren(h('div', 'conv-h', tp('WorkBuddy check')), ...rows.map(([label, text]) => {
           const strong = h('strong', null, text ?? tp('unknown'));
-          if (text == null || text === tp('stale')) strong.classList.add('wb-unknown');
+          // only an unreadable value is grey now: a long silence is reported as an age, not a verdict
+          if (text == null) strong.classList.add('wb-unknown');
           return h('div', 'wb-check-row', h('span', null, label), strong);
         }));
       };
@@ -955,6 +1191,7 @@ W.sessions = {
     };
     const openDetails = (s) => {
       haptic();
+      if (openDetail) { const prev = openDetail; openDetail = null; prev.dismiss(); }
       const backdrop = h('div', 'session-backdrop');
       const panel = h('div', 'session-panel');
       panel.setAttribute('role', 'dialog');
@@ -965,7 +1202,7 @@ W.sessions = {
       let stopConversation = () => {};
       let stopUsage = () => {}; // the usage block's frame follower, stopped with the panel
       const onKey = (e) => { if (e.key === 'Escape') dismiss(); };
-      const dismiss = () => { stopConversation(); stopUsage(); backdrop.remove(); document.removeEventListener('keydown', onKey); };
+      const dismiss = () => { stopConversation(); stopUsage(); backdrop.remove(); document.removeEventListener('keydown', onKey); if (openDetail && openDetail.dismiss === dismiss) openDetail = null; };
       close.addEventListener('click', dismiss);
       backdrop.addEventListener('click', (e) => { if (e.target === backdrop) dismiss(); });
       panel.append(h('div', 'session-panel-head', h('span', null, toolIcon(s.tool) + ' ' + toolTitle(s.tool)), close), title);
@@ -990,7 +1227,7 @@ W.sessions = {
       // a small label over each value, four to a row: the facts take one line instead of four
       panel.append(h('div', 'session-grid', rows.filter(([, value]) => value != null)
         .map(([label, value]) => h('div', 'session-cell', h('span', null, tp(label)), h('strong', null, value)))));
-      if (s.tool === 'codex' || s.tool === 'grok' || s.tool === 'vibe' || (s.tool === 'antigravity' && s.totalTokens != null) || ((s.tool === 'pi' || s.tool === 'gentle-shell') && s.totalTokens != null)) panel.append(h('p', 'session-note', tp('Token totals are for this local session, not your account allowance.')));
+      if (s.tool === 'codex' || s.tool === 'grok' || s.tool === 'vibe' || (s.tool === 'antigravity' && s.totalTokens != null) || ((s.tool === 'pi' || s.tool === 'gentle-shell' || s.tool === 'hermes') && s.totalTokens != null)) panel.append(h('p', 'session-note', tp('Token totals are for this local session, not your account allowance.')));
       if (s.tool === 'workbuddy') {
         stopConversation = workbuddyCheck(panel, s);
         // the usage block under the check card, from the same frames the check follows
@@ -1014,6 +1251,7 @@ W.sessions = {
       document.body.append(backdrop);
       close.focus();
       document.addEventListener('keydown', onKey);
+      openDetail = { id: s.id, titleEl: title, hadTitle: !!s.title, dismiss };
     };
     return {
       update() {
@@ -1063,7 +1301,10 @@ W.sessions = {
           // and gets the badge, because the dot it shows is only as fresh as the feed. Other tools
           // (Claude, Codex…) send no such flag and never go stale — a since that records the last
           // status change grows on its own while a busy session keeps working.
-          const stale = s.tool === 'workbuddy' && s.recent === false;
+          // The flag rides the status files only: a row built from a transcript carries no process
+          // and no flag (its write time is the row's own clock), so a quiet chat never wears the
+          // badge a dead heartbeat earns.
+          const stale = s.tool === 'workbuddy' && s.pid != null && s.recent === false;
           // How far a WorkBuddy chat's own task list has got, keyed by the row's id. The agent sends an entry only
           // for a chat that has a list, so a row without one draws nothing rather than an empty "0/0" — a chat with
           // no plan is the ordinary case, not a state worth a line.
@@ -1095,6 +1336,14 @@ W.sessions = {
           return row;
         }) : [h('div', 'empty', t('w.noAiSessions'))];
         list.replaceChildren(...rows);
+        // keep an open details dialog's heading in sync with the latest frame: a title that was shared and is now
+        // removed (title sharing turned off) closes the dialog instead of keeping the stale title. A session missing
+        // from a frame leaves the dialog open, as before: it may have just ended while it is being read.
+        if (openDetail) {
+          const s = sessions.find((x) => x.id === openDetail.id);
+          if (s && openDetail.hadTitle && !s.title) { const d = openDetail; openDetail = null; d.dismiss(); }
+          else if (s) { openDetail.titleEl.textContent = titleOf(s); openDetail.hadTitle = !!s.title; }
+        }
       },
     };
   },
@@ -1484,11 +1733,15 @@ W.calendar = {
         const grid = h('div', 'cal', cells);
         grid.style.gridTemplateRows = `auto repeat(${total / 7 - 1}, 1fr)`;
         const prev = h('button', 'cal-nav', '‹'), next = h('button', 'cal-nav', '›');
-        // each arrow is named by the month it shows, which Intl words in every language
-        const monthName = (d) => new Date(y, m + d, 1).toLocaleDateString(LOCALE, { month: 'long', year: 'numeric' });
+        // Each arrow is named by the month it shows, which Intl words in every language.
+        // Locales whose default calendar uses non-Gregorian month boundaries (e.g. Persian Solar Hijri)
+        // must use the Gregorian month name to match the Gregorian day grid above.
+        const defaultCal = new Intl.DateTimeFormat(LOCALE).resolvedOptions().calendar;
+        const calOpt = /^(?:persian|islamic|hebrew|chinese|dangi)/.test(defaultCal) ? { calendar: 'gregory' } : {};
+        const monthName = (d) => new Date(y, m + d, 1).toLocaleDateString(LOCALE, { ...calOpt, month: 'long', year: 'numeric' });
         prev.setAttribute('aria-label', monthName(-1));
         next.setAttribute('aria-label', monthName(1));
-        const name = h('span', 'cal-month' + (offset ? ' away' : ''), month.toLocaleDateString(LOCALE, { month: 'long', year: 'numeric' }));
+        const name = h('span', 'cal-month' + (offset ? ' away' : ''), monthName(0));
         prev.addEventListener('click', (e) => { e.stopPropagation(); browse(offset - 1); });
         next.addEventListener('click', (e) => { e.stopPropagation(); browse(offset + 1); });
         name.addEventListener('click', (e) => { if (offset) { e.stopPropagation(); browse(0); } });
@@ -1966,18 +2219,25 @@ W.pagebuttons = {
     if (o.title) box.append(h('div', 'w-title', o.title));
     box.append(list);
     let shown = '';
+    // Own button texts: lines of "page=title", where the page is its name, its number or its id (#1710).
+    const names = new Map();
+    for (const line of Array.isArray(o.labels) ? o.labels : []) {
+      const at = String(line).indexOf('=');
+      if (at > 0 && String(line).slice(at + 1).trim()) names.set(String(line).slice(0, at).trim().toLowerCase(), String(line).slice(at + 1).trim());
+    }
+    const nameOf = (p, i) => names.get(String(p.title || '').trim().toLowerCase()) || names.get(String(i + 1)) || names.get(String(p.id || '').toLowerCase()) || p.title || `${i + 1}`;
     const render = () => {
       const ids = Array.isArray(o.ids) ? o.ids : [];
       let items = pages.map((p, i) => ({ p, i })).filter(({ p }) => !ids.length || ids.includes(p.id));
       if (!items.length) items = pages.map((p, i) => ({ p, i })); // the ticked pages are gone: show them all
-      const key = items.map(({ p, i }) => `${i}:${p.id}:${p.icon || ''}:${p.title}`).join('|');
+      const key = items.map(({ p, i }) => `${i}:${p.id}:${p.icon || ''}:${p.title}:${nameOf(p, i)}`).join('|');
       if (key !== shown) {
         shown = key;
         list.replaceChildren(...items.map(({ p, i }) => {
-          const b = h('button', 'pgb-b', p.icon ? h('span', 'pgb-i', rich(p.icon)) : null, h('span', 'pgb-t', p.title || `${i + 1}`));
+          const b = h('button', 'pgb-b', p.icon ? h('span', 'pgb-i', rich(p.icon)) : null, h('span', 'pgb-t', nameOf(p, i)));
           b.type = 'button';
           b.dataset.i = i;
-          b.setAttribute('aria-label', `${i + 1} · ${p.title || ''}`);
+          b.setAttribute('aria-label', `${i + 1} · ${nameOf(p, i)}`);
           b.onclick = (e) => { e.stopPropagation(); haptic(); gotoPageRef(i + 1); };
           return b;
         }));
@@ -2049,26 +2309,30 @@ W.push = {
   needs: ['push', 'tick'],
   create(box, { o }) {
     const key = o.key || '';
-    let shown; // the item drawn last, null for "no data yet"; two values can share a millisecond, so not its time
+    const initialValue = typeof o.initialValue === 'string' || typeof o.initialValue === 'number'
+      ? String(o.initialValue).trim() : '';
+    let shown; // the item drawn last, or null while missing; two values can share a millisecond, so not its time
     const render = () => {
-      const item = Object.prototype.hasOwnProperty.call(D.push, key) ? D.push[key] : null; // not Object.prototype for "__proto__"
-      if (!item) {
-        if (shown === null) return;
-        shown = null;
+      const item = Object.prototype.hasOwnProperty.call(D.push, key) ? (D.push[key] ?? null) : null; // not Object.prototype for "__proto__"
+      if (item === shown) {
+        const ageEl = box.querySelector('.push-age');
+        if (item && ageEl) ageEl.textContent = ago(item.at);
+        return;
+      }
+      shown = item;
+      if (!item && initialValue === '') {
         box.style.removeProperty('--c');
         box.replaceChildren(h('div', 'w-title', o.title || key), h('div', 'push-empty', t('w.noDataYet'), h('code', null, `POST /api/push/${key}`)));
         return;
       }
-      const ageEl = box.querySelector('.push-age');
-      if (item === shown) { if (ageEl) ageEl.textContent = ago(item.at); return; }
-      shown = item;
-      const v = pushView(item);
+      const v = item ? pushView(item) : { value: initialValue };
       const lvl = levelOf(v);
       const c = v.color || LEVEL_COLOR[lvl] || '';
       if (c) box.style.setProperty('--c', c); else box.style.removeProperty('--c');
       const unit = v.unit ?? o.unit ?? '';
       const style = o.style && o.style !== 'auto' ? o.style : v.items ? 'list' : 'big';
-      const title = h('div', 'w-title', v.icon ? rich(v.icon + ' ') : '', o.title || v.title || key, h('span', 'push-age w-sub', ago(item.at)));
+      const title = h('div', 'w-title', v.icon ? rich(v.icon + ' ') : '', o.title || v.title || key,
+        item ? h('span', 'push-age w-sub', ago(item.at)) : null);
       let body;
       if (style === 'list') {
         const items = v.items || (v.value != null ? [v.value] : []);

@@ -124,17 +124,18 @@ public static class DiscordFavorites
         if (!IsId(id)) return new(400, "not a Discord id");
         if (on && !known(kind!, id!)) return new(400, "unknown server or channel");
 
-        // Work on a copy: cfg.Get() is the shared, cached config, and a save may still refuse.
-        var version = expectedVersion ?? cfg.Version;
-        var copy = JsonSerializer.Deserialize<AgentConfig>(JsonSerializer.Serialize(cfg.Get(), ConfigStore.WriteOpts), ConfigStore.WriteOpts);
+        // Work on a copy: the live config is shared, and a save may still refuse.
+        var (current, liveVersion) = cfg.GetLive();
+        var version = expectedVersion ?? liveVersion;
+        var copy = JsonSerializer.Deserialize<AgentConfig>(JsonSerializer.Serialize(current, ConfigStore.WriteOpts), ConfigStore.WriteOpts);
         var widget = copy?.Pages?.FirstOrDefault(p => p.Id == pageId)?.Widgets?.FirstOrDefault(w => w.Id == widgetId);
         if (widget is null) return new(404, "widget not found");
         if (widget.Type != "discord") return new(400, "option not allowed");
 
         // also when nothing would change: the answer carries the version, and the phone's copy of the settings is older than that
-        if (version != cfg.Version) return new(409, ConfigStore.Conflict);
+        if (version != liveVersion) return new(409, ConfigStore.Conflict);
         var list = Read(widget, key).ToList();
-        if (on == list.Contains(id!)) return new(200, null, cfg.Version.ToString(CultureInfo.InvariantCulture)); // already so: no save
+        if (on == list.Contains(id!)) return new(200, null, liveVersion.ToString(CultureInfo.InvariantCulture)); // already so: no save
         if (on && list.Count >= MaxEach) return new(400, "too many favourites");
         if (on) list.Add(id!); else list.Remove(id!);
         widget.Set(key, list);

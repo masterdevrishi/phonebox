@@ -154,3 +154,289 @@ test('settings: a camera added in General can be chosen in the widget, and its a
   await expect(select.locator('option', { hasText: 'Front door' })).toHaveCount(1);
   await expect(page.locator('#inspector')).not.toContainText('hunter2');
 });
+
+// This computer's screen as a camera (#1131): its own switch, a pulsing sign while its picture is up, and over Wi-Fi
+// only when allowed.
+const SCREEN = { id: 'screen00001', kind: 'desktop', name: '', url: '', transport: 'tcp', fps: 5 };
+
+async function showScreen(page, { desktop = true, overWifi = false, transport } = {}) {
+  if (transport) await page.addInitScript((tr) => { window.__demoTransport = tr; }, transport);
+  await show(page, { widget: { camera: SCREEN.id }, cameras: [SCREEN, CAM] });
+  if (desktop || overWifi) {
+    await page.evaluate(({ desktop, overWifi }) => {
+      const c = JSON.parse(localStorage.getItem('pb-demo-config'));
+      c.cameras.desktop = desktop; c.cameras.desktopOverWifi = overWifi;
+      localStorage.setItem('pb-demo-config', JSON.stringify(c));
+    }, { desktop, overWifi });
+    await page.reload();
+  }
+}
+
+test('the screen shows with a pulsing sign that goes with its picture', async ({ page }) => {
+  const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
+  await showScreen(page);
+  await expect(page.locator('.cam-img.on')).toHaveCount(1);
+  const sign = page.locator('.cam-live');
+  await expect(sign).toBeVisible();
+  await expect(sign).toHaveClass(/on/);
+  await expect(sign).toHaveText('Screen');
+  // the picture goes (another page): so does the sign
+  await page.evaluate(() => { const c = JSON.parse(localStorage.getItem('pb-demo-config')); c.cameras.desktop = false; localStorage.setItem('pb-demo-config', JSON.stringify(c)); });
+  await expect(page.locator('.cam-note')).toHaveText('Turn on “Show this computer’s screen” in Settings › General › Cameras', { timeout: 10000 });
+  await expect(sign).toBeHidden();
+  await expect(page.locator('.cam-img.on')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('an RTSP camera has no screen sign', async ({ page }) => {
+  await show(page);
+  await expect(page.locator('.cam-img.on')).toHaveCount(1);
+  await expect(page.locator('.cam-live')).toBeHidden();
+});
+
+test('a camera that becomes the screen under the same id is never shown without its sign', async ({ page }) => {
+  const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
+  await show(page);
+  await expect(page.locator('.cam-img.on')).toHaveCount(1);
+  expect(await page.evaluate(() => window.__camUrls.some((u) => u.includes('screen=1')))).toBe(false);
+  // the agent's settings change behind the panel's back: the same id is now the screen
+  await page.evaluate(() => {
+    const c = JSON.parse(localStorage.getItem('pb-demo-config'));
+    c.cameras.desktop = true;
+    c.cameras.sources[0] = { ...c.cameras.sources[0], kind: 'desktop', url: '' };
+    localStorage.setItem('pb-demo-config', JSON.stringify(c));
+  });
+  // the panel that still calls it an RTSP camera is refused the screen, reads the settings again, and then shows the
+  // screen with its sign; no picture is ever up without it
+  await expect(page.locator('.cam-live')).toBeVisible({ timeout: 10000 });
+  await expect(page.locator('.cam-img.on')).toHaveCount(1);
+  expect(await page.evaluate(() => window.__camUrls.some((u) => u.includes('screen=1')))).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('a screen that becomes an RTSP camera under the same id loses its sign', async ({ page }) => {
+  const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
+  await showScreen(page);
+  await expect(page.locator('.cam-live')).toBeVisible();
+  await page.evaluate(() => {
+    const c = JSON.parse(localStorage.getItem('pb-demo-config'));
+    c.cameras.sources[0] = { ...c.cameras.sources[0], kind: 'rtsp', url: 'rtsp://u:p@10.0.0.9/live' };
+    localStorage.setItem('pb-demo-config', JSON.stringify(c));
+  });
+  // the panel that still calls it the screen is refused, reads the settings again, and shows the camera without the sign
+  await expect(page.locator('.cam-live')).toBeHidden({ timeout: 10000 });
+  await expect(page.locator('.cam-img.on')).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test('the screen is off by default, and over Wi-Fi only when allowed', async ({ page, context }) => {
+  await showScreen(page, { desktop: false });
+  await expect(page.locator('.cam-note')).toHaveText('Turn on “Show this computer’s screen” in Settings › General › Cameras');
+  await expect(page.locator('.cam-img.on')).toHaveCount(0);
+
+  const wifi = await context.newPage();
+  await showScreen(wifi, { transport: 'wifi' });
+  await expect(wifi.locator('.cam-note')).toHaveText('The screen goes to the phone over USB only. Allow Wi-Fi in Settings › General › Cameras');
+  await expect(wifi.locator('.cam-live')).toBeHidden();
+
+  const allowed = await context.newPage();
+  await showScreen(allowed, { transport: 'wifi', overWifi: true });
+  await expect(allowed.locator('.cam-img.on')).toHaveCount(1);
+  await expect(allowed.locator('.cam-live')).toBeVisible();
+});
+
+test('settings: the screen is added once, with no address, and named in the widget', async ({ page }) => {
+  await show(page, { widget: {}, cameras: [] });
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.goto('/settings/#general');
+  await expect(page.locator('#cameraScreen')).toBeVisible();
+  await page.locator('#cameraScreen .switch').click();
+  await page.locator('#cameraAddScreen').click();
+  await expect(page.locator('#cameraAddScreen')).toBeDisabled();       // one screen
+  const row = page.locator('#cameraList .cam-row').first();
+  await expect(row).toContainText('This computer’s screen');
+  await expect(row.locator('input')).toHaveCount(1);                    // a name, no address
+  await expect(row.locator('select')).toHaveCount(1);                   // the rate, no RTSP transport
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toBeDisabled();
+  const saved = await page.evaluate(async () => (await (await fetch('/api/settings')).json()).cameras);
+  expect(saved.desktop).toBe(true);
+  expect(saved.desktopOverWifi).toBeFalsy();
+  expect(saved.sources).toEqual([expect.objectContaining({ kind: 'desktop', url: '' })]);
+  await page.goto('/settings/#pages');
+  await page.locator('#canvas [title="Camera"]').click();
+  await expect(page.locator('#inspector select').first().locator('option', { hasText: 'This computer’s screen' })).toHaveCount(1);
+});
+
+test('settings: the screen is offered on Windows only, a browser tab everywhere', async ({ page }) => {
+  await page.addInitScript(() => { window.__demoOs = 'linux'; });
+  await show(page, { widget: {}, cameras: [] });
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.goto('/settings/#general');
+  await expect(page.locator('#cameraAdd')).toBeVisible();
+  await expect(page.locator('#cameraScreen')).toBeVisible();
+  await expect(page.locator('#cameraAddScreen')).toBeHidden();
+  await expect(page.locator('#cameraAddTab')).toBeVisible();
+});
+
+const TAB = { id: 'tab00000001', kind: 'tab', name: '', url: '', transport: 'tcp', fps: 5 };
+
+async function showTab(page, { sharing = false, desktop = true } = {}) {
+  if (sharing) await page.addInitScript(() => { window.__demoTab = true; });
+  await show(page, { widget: { camera: TAB.id }, cameras: [TAB] });
+  await page.evaluate((desktop) => {
+    const c = JSON.parse(localStorage.getItem('pb-demo-config'));
+    c.cameras.desktop = desktop;
+    localStorage.setItem('pb-demo-config', JSON.stringify(c));
+  }, desktop);
+  await page.reload();
+}
+
+test('a browser tab nobody shares says how to share it, and shows no picture', async ({ page }) => {
+  await showTab(page);
+  await expect(page.locator('.cam-note')).toHaveText('No tab is being shared. On the computer: Settings › General › Cameras › Share a tab…');
+  await expect(page.locator('.cam-img.on')).toHaveCount(0);
+  await expect(page.locator('.cam-live')).toBeHidden();
+});
+
+test('a shared browser tab shows with the screen sign, and only with the screen switch on', async ({ page, context }) => {
+  await showTab(page, { sharing: true });
+  await expect(page.locator('.cam-img.on')).toHaveCount(1);
+  await expect(page.locator('.cam-live')).toBeVisible();
+  expect(await page.evaluate(() => window.__camUrls.every((u) => u.includes('screen=1')))).toBe(true);
+
+  const off = await context.newPage();
+  await showTab(off, { sharing: true, desktop: false });
+  await expect(off.locator('.cam-note')).toHaveText('Turn on “Show this computer’s screen” in Settings › General › Cameras');
+  await expect(off.locator('.cam-img.on')).toHaveCount(0);
+});
+
+test('settings: a browser tab is added with no address, opens its share page, and is named in the widget', async ({ page, context }) => {
+  await show(page, { widget: {}, cameras: [] });
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.goto('/settings/#general');
+  await page.locator('#cameraAddTab').click();
+  await page.locator('#cameraAddTab').click();                         // several tabs may be shared, each its own camera
+  const rows = page.locator('#cameraList .cam-row');
+  await expect(rows).toHaveCount(2);
+  const row = rows.first();
+  await expect(row.locator('input')).toHaveCount(1);                    // a name, no address
+  await expect(row.locator('select')).toHaveCount(1);                   // the rate, no RTSP transport
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toBeDisabled();
+  const saved = await page.evaluate(async () => (await (await fetch('/api/settings')).json()).cameras.sources);
+  expect(saved).toEqual([expect.objectContaining({ kind: 'tab', url: '' }), expect.objectContaining({ kind: 'tab', url: '' })]);
+  // the web demo has no share page: it says so instead of opening a missing one
+  await row.getByRole('button', { name: 'Share a tab…' }).click();
+  await expect(page.locator('#toast')).toContainText('The web demo can’t share a tab');
+  // on the agent (no demo), the button opens the share page for that tab
+  await page.evaluate(() => { delete window.PhoneBoxDemo; });
+  const opened = context.waitForEvent('page');
+  await row.getByRole('button', { name: 'Share a tab…' }).click();
+  expect((await opened).url()).toContain('/cast?id=' + saved[0].id);
+  await page.goto('/settings/#pages');
+  await page.locator('#canvas [title="Camera"]').click();
+  await expect(page.locator('#inspector select').first().locator('option', { hasText: 'Browser tab' })).toHaveCount(2);
+});
+
+test('settings: the browser extensions allowed to send a tab start empty and are saved one per line', async ({ page }) => {
+  await show(page, { widget: {}, cameras: [] });
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.goto('/settings/#general');
+  const box = page.locator('#cameraExtensions');
+  await expect(box).toBeVisible();
+  await expect(box).toHaveValue('');
+  await expect(page.getByText('Browser extensions allowed to send a tab (one ID per line)')).toBeVisible();
+  await box.fill('abcdefghijklmnopabcdefghijklmnop\n\n abcdefghijklmnopabcdefghijklmnop \nponmlkjihgfedcbaponmlkjihgfedcba');
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toBeDisabled();
+  const saved = await page.evaluate(async () => (await (await fetch('/api/settings')).json()).cameras.extensions);
+  expect(saved).toEqual(['abcdefghijklmnopabcdefghijklmnop', 'ponmlkjihgfedcbaponmlkjihgfedcba']);
+});
+
+// Tap to enlarge (#1628): a tap shows one camera over the whole page, the other cameras stop asking meanwhile, and a
+// second tap (or Back, or Escape) puts the page back as it was, with the others asking again.
+const CAM2 = { id: 'cam000yard0', name: 'Yard', url: 'rtsp://u:p@10.0.0.3/live', transport: 'tcp' };
+const TWO_CAMS = [{ id: 'cams', title: 'Cams', enabled: true, widgets: [
+  { id: 'big', type: 'camera', x: 0, y: 0, w: 6, h: 4, options: { camera: CAM.id, enlarge: true } },
+  { id: 'other', type: 'camera', x: 6, y: 0, w: 6, h: 4, options: { camera: CAM2.id } },
+] }];
+const asked = (page, id) => page.evaluate((id) => window.__camUrls.filter((u) => u.includes('widget=cams%2F' + id)).length, id);
+
+test('tap to enlarge shows one camera over the page, pauses the others and puts the page back', async ({ page }) => {
+  const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
+  await show(page, { cameras: [CAM, CAM2], pages: TWO_CAMS });
+  const big = page.locator('.w.cam-tap');
+  const other = page.locator('.w.cam:not(.cam-tap)');
+  await expect(big.locator('.cam-img.on')).toHaveCount(1);
+  await expect(other.locator('.cam-img.on')).toHaveCount(1);
+  const before = await big.boundingBox();
+
+  await big.click();
+  const view = page.locator('.cam-big');
+  await expect(view).toBeVisible();
+  // the whole page, with the camera's own picture in it, which keeps coming
+  const box = await view.boundingBox();
+  expect(box).toEqual({ x: 0, y: 0, width: 780, height: 360 });
+  await expect(view.locator('.cam-img.on')).toHaveCount(1);
+  await expect(big.locator('.cam-img')).toHaveCount(0);
+  const shown = await view.locator('.cam-img.on').getAttribute('src');
+  await expect.poll(() => view.locator('.cam-img.on').getAttribute('src')).not.toBe(shown);
+  // the other camera stops asking (a request in flight may still finish) and drops its picture
+  await page.waitForTimeout(1200);
+  const paused = await asked(page, 'other');
+  const bigAsked = await asked(page, 'big');
+  await page.waitForTimeout(2500);
+  expect(await asked(page, 'other')).toBe(paused);
+  expect(await asked(page, 'big')).toBeGreaterThan(bigAsked);
+  await expect(other.locator('.cam-img.on')).toHaveCount(0);
+
+  // a second tap puts the page back as it was, and the other camera asks again
+  await view.click();
+  await expect(view).toHaveCount(0);
+  await expect(big.locator('.cam-img')).toHaveCount(2);
+  await expect(big.locator('.cam-img.on')).toHaveCount(1);
+  expect(await big.boundingBox()).toEqual(before);
+  await expect.poll(() => asked(page, 'other'), { timeout: 5000 }).toBeGreaterThan(paused);
+  await expect(other.locator('.cam-img.on')).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test('Escape and Back put an enlarged camera back without opening the overview', async ({ page }) => {
+  await show(page, { cameras: [CAM, CAM2], pages: TWO_CAMS });
+  const big = page.locator('.w.cam-tap');
+  await expect(big.locator('.cam-img.on')).toHaveCount(1);
+  await big.click();
+  await expect(page.locator('.cam-big')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.cam-big')).toHaveCount(0);
+  await expect(page.locator('#overview')).toBeHidden();
+  await big.click();
+  await expect(page.locator('.cam-big')).toBeVisible();
+  await page.evaluate(() => window.onAndroidBack());
+  await expect(page.locator('.cam-big')).toHaveCount(0);
+  await expect(page.locator('#overview')).toBeHidden();
+  await expect(big.locator('.cam-img.on')).toHaveCount(1);
+});
+
+test('without Tap to enlarge a tap leaves the camera where it is', async ({ page }) => {
+  await show(page, { cameras: [CAM, CAM2], pages: TWO_CAMS });
+  const other = page.locator('.w.cam:not(.cam-tap)');
+  await expect(other.locator('.cam-img.on')).toHaveCount(1);
+  await other.click();
+  await page.waitForTimeout(500);
+  await expect(page.locator('.cam-big')).toHaveCount(0);
+  await expect(other.locator('.cam-img.on')).toHaveCount(1);
+});
+
+test('an enlarged camera goes back when the page changes', async ({ page }) => {
+  await show(page, { cameras: [CAM, CAM2], pages: [...TWO_CAMS,
+    { id: 'home', title: 'Home', enabled: true, widgets: [{ id: 'c', type: 'clock', x: 0, y: 0, w: 6, h: 4, options: {} }] }] });
+  const big = page.locator('.w.cam-tap');
+  await expect(big.locator('.cam-img.on')).toHaveCount(1);
+  await big.click();
+  await expect(page.locator('.cam-big')).toBeVisible();
+  await page.evaluate(() => window.onAndroidKey('next'));
+  await expect(page.locator('.cam-big')).toHaveCount(0);
+  await expect(big.locator('.cam-img')).toHaveCount(2);
+});

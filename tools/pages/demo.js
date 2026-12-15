@@ -27,7 +27,7 @@
     ['screenoff', 'Screen Off', '🌙', '#8b5cf6'], ['lock', 'Lock', '🔒', '#ef4444'], ['settings', 'Settings', '⚙️', '#94a3b8'],
   ].map(([id, label, icon, color]) => ({ id, label, icon, color, cmd: id === 'mute' ? 'builtin:mute' : 'demo', args: null, toggle: false }));
   const PAGES = ['home', 'dashboard', 'ai', 'work', 'system', 'procs', 'deck', 'music', 'status', 'ambient', 'world', 'daily', 'markets', 'feeds', 'focus', 'calm', 'clock', 'automation', 'planner', 'nightstand', 'weekend', 'focuswork',
-    'codexbar', 'devops', 'audio-deck', 'stream-deck', 'meeting-deck', 'development-deck', 'music-deck', 'system-deck', 'desktop'];
+    'codexbar', 'devops', 'audio-deck', 'stream-deck', 'meeting-deck', 'development-deck', 'music-deck', 'system-deck', 'desktop', 'music-visualizer', 'hermes', 'second-brain'];
 
   let catalog = null;
   async function loadCatalog() {
@@ -44,7 +44,7 @@
   async function loadConfig() {
     let c = store.get('pb-demo-config', null);
     if (c) return c;
-    const { templates } = await loadCatalog();
+    const { templates, widgets } = await loadCatalog();
     // A tab can save a layout while the first catalog request is still pending.
     c = store.get('pb-demo-config', null);
     if (c) return c;
@@ -54,7 +54,7 @@
     const action = (id, label, kind, target, value = 0) => ({ id, label, kind, target, argument: null, value, device: null });
     // every section the agent serves, with its defaults (Config.cs), so the settings page shows what a real one does
     c = {
-      codexBar: { providers: ['claude', 'codex', 'antigravity', 'grok'], rotate: true, pageSize: 2, rotateInterval: 8 },
+      codexBar: { providers: ['claude', 'codex', 'antigravity', 'grok', 'vibe'], rotate: true, pageSize: 2, rotateInterval: 8 },
       controls: { allowListening: false, allowPower: false, actions: [
         action('build', 'Build', 'task', 'npm run build'), action('tests', 'Run tests', 'task', 'npm test'),
         action('web', 'Web dev server', 'server', 'npm run dev'), action('api', 'API dev server', 'server', 'dotnet watch'),
@@ -68,7 +68,7 @@
       deviceSerial: null, adbPath: null,
       weather: { city: 'Tallinn', lat: 59.437, lon: 24.745, unit: 'celsius', model: '' },
       night: { enabled: false, start: '00:30', end: '07:30', brightness: 0.02 },
-      display: { appearance: null, showSeconds: true, hour12: false, idleReturnSec: 0, vibrate: true, volumeKeys: true, orientation: 'landscape', theme: 'default', eInk: false, accent: '#2dd4bf',
+      display: { appearance: null, showSeconds: true, hour12: false, idleReturnSec: 0, vibrate: true, confirmHighRiskSecondTap: true, volumeKeys: true, orientation: 'landscape', theme: 'default', eInk: false, accent: '#2dd4bf',
         pixelShift: false, idleDimMin: 0,
         artTint: true, autoBrightness: false, nightWhenDark: false, nightWhenUnreachable: false, unreachableNightDelayMin: 5, proximityWake: true, pin: false, homeScreen: false, keepAwake: true, openOnConnect: true, followComputerLock: false,
         homePage: null, switchCountdownSec: 3, touchGraceSec: 20, minDwellSec: 15, holdMaxMin: 30 },
@@ -76,13 +76,24 @@
       updates: { auto: true, repo: 'ersinkoc/phonebox' },
       claude: { phoneApprovals: true, timeoutSec: 90, onlyWhenAway: false },
       antigravity: { sessions: false, shareSessionTitles: false },
+       hermes: { sessions: false, shareSessionTitles: false, office: true, shareTaskTitles: true },
       opencode: { phoneApprovals: false, sessions: false, timeoutSec: 90, onlyWhenAway: false, alwaysCountdownSec: 10, watchWsl: false, shareSessionTitles: false },
       pages: PAGES.filter((id) => byId[id]).map((id) => {
         const t = byId[id], seen = {};
+        // like the editor's pick() (settings.html defaultOptions): a template lists only what differs from the
+        // defaults, so fill them in here too or a widget that relies on one (a note's text) starts blank in the demo
+        const defaultsFor = (type) => {
+          const options = {};
+          for (const o of widgets.find((x) => x.type === type)?.options || []) {
+            if (o.key === 'providers' && ['clock', 'quotas', 'codexbar'].includes(type)) continue;
+            options[o.key] = Array.isArray(o.default) ? [...o.default] : o.default;
+          }
+          return options;
+        };
         return { appearance: null, id, title: t.title, icon: t.icon, enabled: true, idleSec: null, widgets: t.widgets.map((w) => {
           const n = (seen[w.type] = (seen[w.type] || 0) + 1);
           const control = w.type === 'docker' || /^obs(-|$)/.test(w.type) ? { control: true } : {};
-          return { ...w, id: n === 1 ? w.type : `${w.type}-${n}`, options: { ...(w.options || {}), ...control } };
+          return { ...w, id: n === 1 ? w.type : `${w.type}-${n}`, options: { ...defaultsFor(w.type), ...(w.options || {}), ...control } };
         }) };
       }),
       shortcuts: SHORTCUTS,
@@ -99,6 +110,7 @@
       obs: { enabled: true, url: 'ws://127.0.0.1:4455', password: null },
       klipper: { enabled: true, printers: [{ name: 'Snapmaker U1', host: '192.168.1.50', port: 7125 }, { name: 'Voron', host: '192.168.1.51', port: 7125 }] },
       octoPrint: { enabled: true, printers: [{ name: 'Ender 3', host: '192.168.1.60', port: 80 }, { name: 'Prusa MK3S', host: '192.168.1.61', port: 80 }] },
+      gitea: { enabled: true, host: 'https://gitea.example.com' },
     };
     c = JSON.parse(JSON.stringify(c, (_, v) => v === null ? undefined : v)); // the agent leaves unset (null) settings out
     store.set('pb-demo-config', c);
@@ -117,10 +129,20 @@
   const isObs = (type) => type === 'obs' || type.startsWith('obs-');
   // like AgentConfig.Widgets(enabledPagesOnly: true): what may control the computer comes from enabled pages only
   const shownWidgets = (c) => widgets({ ...c, pages: (c.pages || []).filter((p) => p.enabled !== false) });
-  // like PhotoFrame.Shown: a photos widget on an enabled page, or a page with a photo background turned on
-  const photosOn = (c) => shownWidgets(c).some((w) => w.type === 'photos') || (c.pages || []).some((p) => p.enabled !== false && p.photoBg?.enabled);
+  // like PhotoFrame.Shown: a photos widget on an enabled page, or a page with a photo background from the Photo frame's
+  // pictures turned on (a page's own picture needs no photos)
+  const photosOn = (c) => shownWidgets(c).some((w) => w.type === 'photos') || (c.pages || []).some((p) => p.enabled !== false && p.photoBg?.enabled && p.photoBg.source !== 'image');
+  // like AgentConfig's normalizer: dim 0-90 (45 when unset), blur 0-20 (0), an unknown source reads as "photos", and
+  // off is dropped unless the source is the page's own picture (kept, so turning it on again brings it back)
+  const clampInt = (v, def, max) => Number.isFinite(+v) && v !== null && v !== '' ? Math.min(max, Math.max(0, Math.trunc(+v))) : def;
+  const cropNum = (v, def, min, max) => Number.isFinite(+v) && v !== null && v !== '' ? Math.min(max, Math.max(min, +v)) : def;
+  const photoBgFor = (pb) => pb && (pb.enabled || pb.source === 'image') ? { enabled: !!pb.enabled, dim: clampInt(pb.dim, 45, 90),
+    blur: clampInt(pb.blur, 0, 20), source: pb.source === 'image' ? 'image' : 'photos',
+    cropX: cropNum(pb.cropX, 50, 0, 100), cropY: cropNum(pb.cropY, 50, 0, 100), cropZoom: cropNum(pb.cropZoom, 100, 100, 400) } : null;
   // a saved config without a Discord section keeps the simulated connection; an explicit enabled: false turns it off
   const dcOn = (c) => c.discord?.enabled !== false;
+  // like ControlDeck.EqualizerShown: an Equalizer widget on an enabled page with its control option ticked
+  const eqControl = (c) => shownWidgets(c).some((w) => w.type === 'equalizer' && w.options?.control === true);
   const dcControl = (c) => shownWidgets(c).some((w) => w.type === 'discord' && w.options?.control === true); // DiscordMonitor.WidgetControl
   const dcBar = (c) => shownWidgets(c).some((w) => w.type === 'discord-bar' && w.options?.control === true); // DiscordMonitor.BarControl
   const dcChatOpen = (c) => dcControl(c) || shownWidgets(c).some((w) => w.type === 'discord-chat' && w.options?.control === true); // DiscordMonitor.ChatOpenControl
@@ -130,6 +152,8 @@
   const dcVoice = (c, a) => c.discord?.allowControl === true || dcControl(c) || ((a == null || ['mute', 'deafen', 'leave'].includes(a)) && dcBar(c));
   const dcShare = (c) => dcOn(c) && c.discord?.screenShare === true && dcControl(c); // DiscordMonitor.ShareWanted
   const dcShareState = (c) => dcOn(c) && c.discord?.screenShare === true && (dcControl(c) || dcBar(c)); // DiscordMonitor.ShareStateWanted
+  // made-up soundboard sounds: id, name, emoji, server (null: one of Discord's own)
+  const DEMO_SOUNDS = [['1', 'quack', '🦆', null], ['2', 'airhorn', '📯', null], ['3', 'cricket', '🦗', null], ['11', 'gg', '🎉', 'g1'], ['12', 'bruh', null, 'g1']];
   const dcChat = (c) => dcOn(c) && c.discord?.chat === true && shownWidgets(c).some((w) => w.type === 'discord' || w.type === 'discord-chat'); // DiscordMonitor.ChatWanted
   const dcChatTab = (c) => dcChat(c) && shownWidgets(c).some((w) => w.type === 'discord'); // DiscordMonitor.ChatTabWanted
   const feedsCanOpen = (c) => shownWidgets(c).some((w) => w.type === 'feeds' && w.options?.open === true);
@@ -153,7 +177,11 @@
     return shown.length ? shown : null;
   }
   function publicConfig(c) {
-    const options = (w) => w.type === 'command' ? Object.fromEntries(Object.entries(w.options || {}).filter(([k]) => k === 'title' || k === 'interval')) : w.options ?? null;
+    const options = (w) => w.type === 'command'
+      ? Object.fromEntries(Object.entries(w.options || {}).filter(([k]) => k === 'title' || k === 'interval'))
+      : w.type === 'ha-voice'
+        ? Object.fromEntries(Object.entries(w.options || {}).filter(([k]) => ['control', 'language', 'offline', 'tts'].includes(k)))
+        : w.options ?? null;
     return {
       weather: c.weather, codexBar: c.codexBar, night: c.night, display: c.display,
       // homePage: the agent sends a device's own home page (Settings › Phones); the demo has no devices, so a config
@@ -162,9 +190,15 @@
       // wallpaperRev: the agent sets it while a wallpaper is uploaded; the demo serves no picture, so a config that
       // sets it also needs /agent/api/wallpaper mocked (see wallpaper.spec.js)
       wallpaperRev: c.wallpaperRev ?? null,
+      // customFont: the agent sets it while a custom font is uploaded; the demo serves no font, so a config that
+      // sets it also needs /agent/api/font mocked (see custom-font.spec.js)
+      customFont: c.customFont ?? null,
       pages: (c.pages || []).map((p) => ({ id: p.id, title: p.title, icon: p.icon, enabled: p.enabled !== false, idleSec: p.idleSec ?? null, appearance: p.appearance ?? null,
         // like AgentConfig.ToPublic: the page's photo background options, without the folder (that stays with the agent)
-        photoBg: p.photoBg && p.photoBg.enabled ? { enabled: true, dim: p.photoBg.dim ?? 45 } : null,
+        photoBg: photoBgFor(p.photoBg),
+        // pictureRev: the agent sets it while the page has its own uploaded picture and uses it; the demo serves no
+        // picture, so a config that sets it also needs /agent/api/wallpaper?page= mocked (see page-picture.spec.js)
+        pictureRev: photoBgFor(p.photoBg)?.enabled && p.photoBg.source === 'image' ? p.pictureRev ?? null : null,
         // like AgentConfig.ToPublic: a page's own upright layout, and each widget's place on it
         upright: p.upright === true ? true : undefined,
         widgets: (p.widgets || []).map((w) => ({ id: w.id, type: w.type, x: w.x, y: w.y, w: w.w, h: w.h, appearance: w.appearance ?? null,
@@ -175,6 +209,8 @@
       // (see button-cover.spec.js); without one the key keeps its emoji.
       shortcuts: (c.shortcuts || []).map(({ id, label, icon, color, toggle, cmd, longPress, cycle, iconRev, iconUpload, iconSize }) => ({ id, label, icon, color, iconSize: typeof iconSize === 'string' && ['m', 'l', 'max'].includes(iconSize.trim().toLowerCase()) ? iconSize.trim().toLowerCase() : undefined, toggle: !!toggle || cmd === 'builtin:mute', cycle: cmd === 'builtin:cycle' && (cycle || []).length > 0, hold: !!longPress && longPress !== id && (c.shortcuts || []).some((x) => x.id === longPress), iconRev: iconRev ?? null, iconUpload: iconUpload === true })),
       rules: (c.rules || []).map(({ id, name, enabled, when }) => ({ id, name, enabled: enabled !== false, when })),
+      // like AgentConfig.ToPublic: each camera's rate, and whether it is this computer's screen; never its name or address
+      cameras: (c.cameras?.sources || []).map((s) => ({ id: s.id, fps: s.fps || 5, screen: s.kind === 'desktop' || s.kind === 'tab' })),
       charge: { enabled: !!c.charge?.enabled, min: c.charge?.min ?? 50, max: c.charge?.max ?? 80,
         reminders: c.charge?.reminders === true, reminderAutoDismiss: c.charge?.reminderAutoDismiss === true },
       // like MqttActions.ForPhone: the actions an MQTT widget on an enabled page lists with its control option on, without
@@ -231,6 +267,8 @@
     // WorkBuddy's card for a read-only tool: Always allow (remembered for the workspace + tool on the agent) only while
     // Settings › General › WorkBuddy › Allow always is on, see wbAlways below
     { tool: 'Read a file', detail: 'src/config/quota.json', description: '', project: 'phonebox-dev', cwd: '/Users/me/work/phonebox-dev', source: 'WorkBuddy', always: true },
+    // a WorkBuddy Elicitation form, answered on the phone (a question card with choices)
+    { tool: 'WorkBuddy has a question', detail: 'Which environment should this deploy to?', source: 'WorkBuddy', project: 'WorkBuddy', cwd: '', kind: 'question', options: [{ value: 'Staging', label: 'Staging' }, { value: 'Production', label: 'Production' }] },
   ];
   // like ClaudeHook.DecideAsync: a WorkBuddy card offers Always allow only with the switch on, and never for a question
   // or a high-risk request; every other source keeps what the sample says (OpenCode's own cards)
@@ -442,9 +480,21 @@
         { label: 'Weekly', percent: 27, resetsAt: n + 5.5 * 86400e3, windowSec: 604800 }] },
       { id: 'grok', name: 'Grok', plan: 'SuperGrok', updatedAt: n - 90e3, extra: 'Grok Build 28% · Grok Chat 13%', error: null, codex: null, source: 'local', limits: [
         { label: 'Weekly', percent: 41, resetsAt: n + 4.2 * 86400e3, windowSec: 604800 }] },
+      { id: 'vibe', name: 'Mistral Vibe', plan: 'Pro', updatedAt: n - 60e3, extra: null, error: null, codex: null, source: 'local', limits: [
+        { label: 'Monthly budget', percent: 65.5, resetsAt: n + 25 * 86400e3, windowSec: 2592000 }] },
       // off by default, so it shows only where a widget or the shared list picks Ollama
       { id: 'ollama', name: 'Ollama', plan: '$14.50 left', updatedAt: n - 150e3, extra: 'Purchased $25.00', error: null, codex: null, source: 'local', limits: [
         { label: 'Monthly', percent: 27.5, resetsAt: n + 18 * 86400e3, windowSec: 2592000 }] },
+      // off by default, so it shows only where a widget or the shared list picks Z.ai
+      { id: 'zai', name: 'Z.ai', plan: 'pro', updatedAt: n - 120e3, extra: null, error: null, codex: null, source: 'local', limits: [
+        { label: '5-hour', percent: 42.5, resetsAt: n + 3.4 * 3600e3, windowSec: 18000 },
+        { label: 'Weekly', percent: 8.1, resetsAt: n + 2.1 * 86400e3, windowSec: 604800 }] },
+      // off by default, so it shows only where a widget or the shared list picks MiniMax
+      { id: 'minimax', name: 'MiniMax', plan: 'Max', updatedAt: n - 110e3, extra: 'M2.1', error: null, codex: null, source: 'local', limits: [
+        { label: '5-hour', percent: 17.5, resetsAt: n + 3.4 * 3600e3, windowSec: 18000 },
+        { label: 'Weekly', percent: 9, resetsAt: n + 2.1 * 86400e3, windowSec: 604800 }] },
+      // off by default, so it shows only where a widget or the shared list picks Cline
+      { id: 'cline', name: 'Cline', plan: '$12.40 left', updatedAt: n - 130e3, extra: 'Pro', error: null, codex: null, source: 'local', limits: [] },
     ] };
   }
 
@@ -460,7 +510,8 @@
     const wb = (i, name, status, mins, outcome = null, stale = false) => ({ ...s(i, 'workbuddy', name, status, mins),
       outcome, heartbeat: n - (stale ? 120e3 : 15e3), recent: !stale });
     return {
-      sessions: [s(1, 'claude', 'api-gateway', 'busy', 4), s(2, 'claude', 'docs-site', 'waiting', 2, 'approve a file edit'), s(3, 'codex', 'mobile-app', 'busy', 11),
+      sessions: [{ ...s(15, 'hermes', 'e-commerce', 'idle', 2), project: 'E-commerce Project', title: 'Chat Yahpos!', model: 'upstage/solar-mini-4-5:free', totalTokens: 21561653, inputTokens: 20683275, outputTokens: 878378, cachedInputTokens: 411855616, reasoningTokens: 514807 },
+        s(1, 'claude', 'api-gateway', 'busy', 4), s(2, 'claude', 'docs-site', 'waiting', 2, 'approve a file edit'), s(3, 'codex', 'mobile-app', 'busy', 11),
         s(4, 'claude', 'infra', 'shell', 1), s(5, 'claude', 'blog-engine', 'idle', 38), s(6, 'codex', 'data-pipeline', 'idle', 74), s(7, 'claude', 'design-system', 'idle', 125),
         s(8, 'cursor', 'phonebox', 'busy', 3), s(9, 'cursor', 'fueltrack', 'idle', 1), s(10, 'antigravity', 'phonebox', 'busy', 2), s(11, 'grok', 'desk-widget', 'busy', 6),
         wb(12, 'workbuddy-host', 'completed', 5, 'completed'), wb(13, 'night-build', 'failed', 22, 'failed'),
@@ -477,7 +528,21 @@
           { repo: 'acme/cli', title: 'Crash when the config file is empty', type: 'Issue', reason: 'mention', number: 61, updated: n - 3 * 3600e3 }] },
       // the same hook state and approval switch the settings page's demo shows (/api/workbuddy/hook, the defaults),
       // plus the usage aggregates the details panel draws (showUsage on: today, this month, the busiest models)
-      workbuddy: { installed: false, approvals: false, sessions: true, usage: {
+         hermes: { online: true, titles: true, agents: [
+         { name: 'arquitecto', status: 'idle', tokens: 412000, cost: 1.24, sessions: 12, lastActive: now() - 3 * 3600e3, model: 'upstage/solar-mini-4-5:free' },
+         { name: 'backend', status: 'busy', tokens: 187000, cost: 0.52, sessions: 5, lastActive: now() - 40e3, model: 'upstage/solar-mini-4-5:free' },
+         { name: 'frontend', status: 'idle', tokens: 96000, cost: 0.28, sessions: 3, lastActive: now() - 12 * 3600e3, model: 'upstage/solar-mini-4-5:free' },
+         { name: 'qa', status: 'offline', tokens: 12000, cost: 0.03, sessions: 1, lastActive: now() - 5 * 86400e3, model: null },
+         { name: 'docs', status: 'idle', tokens: 54000, cost: 0.15, sessions: 2, lastActive: now() - 26 * 3600e3, model: 'upstage/solar-mini-4-5:free' },
+       ], boards: [{ slug: 'yahpos', name: 'YAHPOS E-commerce', icon: '☿', color: '#a78bfa', counts: { todo: 25, blocked: 35, done: 188 }, tasks: [
+         { id: 't1', status: 'blocked', title: 'Fix checkout race condition', assignee: 'backend', priority: 3 },
+         { id: 't2', status: 'blocked', title: 'Update payment provider SDK', assignee: 'backend', priority: 2 },
+         { id: 't3', status: 'todo', title: 'Add product search filters', assignee: 'frontend', priority: 2 },
+         { id: 't4', status: 'todo', title: 'Write API documentation', assignee: 'docs', priority: 1 },
+         { id: 't5', status: 'done', title: 'Set up CI pipeline', assignee: 'infra', priority: 2 },
+         { id: 't6', status: 'done', title: 'Design system tokens', assignee: 'frontend', priority: 1 },
+       ] }] },
+       workbuddy: { installed: false, approvals: false, sessions: true, usage: {
         today: { calls: 876, tokens: 100371128, credit: 2.5 },
         month: { calls: 12854, tokens: 1204823119, credit: 28.4 },
         models: [
@@ -562,6 +627,11 @@
   const actionState = {}; // what a configured control last did: "Running", "Finished", "Stopped"…
   // the agent's audio backend: Windows Core Audio, or pactl on Linux (__demoPulse); otherwise the system output only
   const basicDeckAudio = () => (window.__demoOs || 'windows') !== 'windows' && !window.__demoPulse;
+  // AudioEqualizer: a ten-band equalizer on the computer's PipeWire; elsewhere the agent only says it is unavailable
+  const eq = { enabled: !!window.__demoEqOn, freqs: [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000], gains: new Array(10).fill(0) };
+  const equalizerState = () => (window.__demoOs || 'windows') === 'linux'
+    ? { available: true, enabled: eq.enabled, error: null, freqs: eq.freqs, gains: eq.gains, limit: 12 }
+    : { available: false, enabled: false, error: 'The equalizer is available on Linux only', freqs: eq.freqs, gains: eq.gains, limit: 12 };
   async function deckState() {
     const c = await config(), controls = c.controls || {};
     // the output device follows the computer's volume, and the first player is the one in /api/state
@@ -580,7 +650,8 @@
         available: !/^(app|project|shortcut|focus)$/.test(a.kind) || c.shortcuts.some((x) => x.id === a.target) })),
       shortcuts: (c.shortcuts || []).map((x) => ({ id: x.id, name: x.label, kind: { 'builtin:keys': 'keys', 'builtin:text': 'text', 'builtin:macro': 'macro' }[x.cmd] || (String(x.cmd).startsWith('builtin:') ? 'shortcut' : 'app'), state: null, available: true })),
       profiles: (controls.profiles || []).map((x) => ({ id: x.id, name: x.label, kind: 'profile', state: null, available: true })),
-      micsToUnmute: portable ? 0 : deck.audio.devices.filter((d) => d.direction === 'input' && deckReopen.has(d.id)).length };
+      micsToUnmute: portable ? 0 : deck.audio.devices.filter((d) => d.direction === 'input' && deckReopen.has(d.id)).length,
+      equalizer: equalizerState() };
   }
   const deckLeases = new Map();
   // ControlDeck._micsToReopen (#645): the microphones panic or "Mics off" closed while they were open; a held
@@ -616,8 +687,45 @@
   }
   const spotifyId = (i) => 'spotify:track:' + String(i).padStart(22, '0');
   const spotifyTrack = (i) => ({ id: spotifyId(i), name: TRACKS[i][0], artist: TRACKS[i][1], image: 'https://i.scdn.co/image/demo' + i });
+  // the queue widget's player buttons: shuffle, repeat (off, context, track) and the songs liked in this demo
+  const spotifyModes = { shuffle: false, repeat: 'off', liked: new Set() };
   const deckSpotify = () => ({ connected: true, current: spotifyTrack(player.track), playing: player.playing,
-    queue: TRACKS.map((_, i) => i).filter((i) => i !== player.track).map(spotifyTrack) });
+    queue: TRACKS.map((_, i) => i).filter((i) => i !== player.track).map(spotifyTrack),
+    shuffle: spotifyModes.shuffle, repeat: spotifyModes.repeat, liked: spotifyModes.liked.has(player.track) });
+  // Jellyfin: made-up titles in the shape the agent sends them (JellyfinMonitor); ids are 32 hex digits
+  const jfId = (n) => n.toString(16).padStart(32, '0');
+  const JF_USERS = [{ id: jfId(0xa1), name: 'Ada' }, { id: jfId(0xa2), name: 'Linus' }];
+  const jfMovie = (n, title, year, progress = null) => ({ id: jfId(n), title, name: null, season: null, episode: null, year, progress, poster: jfId(n), tag: 'p' + n });
+  const jfEpisode = (n, series, title, name, season, episode, progress = null) => ({ id: jfId(n), title, name, season, episode, year: null, progress, poster: jfId(series), tag: 'p' + series });
+  const jfSame = (a, b) => { const u = (x) => { try { const y = new URL(x); return y.origin + y.pathname.replace(/\/+$/, ''); } catch (_) { return ''; } }; return u(a) === u(b); };
+  // what JellyfinConfig.ParseServer and UsableKey accept: https, or http to a local address or a name; letters and digits
+  const jfServer = (text) => {
+    const s = String(text ?? '').trim();
+    let u;
+    try { u = new URL(s); } catch (_) { return false; }
+    if (!/^https?:\/\//i.test(s) || /[\s?#\\]/.test(s) || s.length > 2048 || u.username || u.password) return false;
+    const ip = /^\[/.test(u.hostname) ? /^\[(::1\]|f[cd]|fe[89ab])/i.test(u.hostname)
+      : !/^[\d.]+$/.test(u.hostname) || /^(127|10|192\.168|169\.254|172\.(1[6-9]|2\d|3[01]))\./.test(u.hostname);
+    return u.protocol === 'https:' || ip;
+  };
+  const jfKey = (key) => /^[a-z0-9]{1,128}$/i.test(String(key).trim());
+  const jfState = (c) => {
+    const none = { errorKind: null, userError: null, playing: [], resume: [], latest: [] };
+    const j = c.jellyfin || { enabled: true, url: 'http://192.168.1.10:8096', apiKey: 'demo', userId: JF_USERS[0].id };
+    const on = shownWidgets(c).filter((w) => w.type === 'jellyfin');
+    if (!j.enabled || !on.length) return { state: 'off', ...none };
+    if (!j.url || !j.apiKey) return { state: 'setup', ...none };
+    const wants = (k) => on.some((w) => w.options?.[k] !== false);
+    const lists = wants('resume') || wants('latest');
+    const userError = !lists ? null : !j.userId ? 'none' : JF_USERS.some((u) => u.id === j.userId) ? null : 'unknown';
+    const position = 1800 + Math.floor(now() / 1000) % 600;
+    return { state: 'ok', errorKind: null, userError,
+      playing: !wants('playing') ? [] : [{ item: jfEpisode(21, 20, 'Harbour Lights', 'The Long Tide', 2, 5, position / 31.2), user: 'Linus', device: 'Living room TV', paused: false, position, duration: 3120 }],
+      resume: !wants('resume') || userError ? [] : [jfMovie(31, 'The Paper Comet', 2023, 62), jfEpisode(42, 40, 'Northern Line', 'Signals', 1, 3, 18), jfEpisode(51, 50, 'Small Gardens', 'Frost', 4, 1)],
+      latest: !wants('latest') || userError ? [] : [jfMovie(61, 'Glass Mountain', 2026), jfEpisode(72, 70, 'Night Ferry', 'Crossing', 1, 8), jfMovie(63, 'A Quiet Orbit', 2025),
+        jfEpisode(22, 20, 'Harbour Lights', 'Low Water', 2, 6), jfMovie(65, 'Seven Lanterns', 2024), jfMovie(66, 'Copper Sky', 2026)] };
+  };
+
   // Plex: queue item ids are digit strings, and a track carries no cover
   const plexId = (i) => String(9000 + i);
   const plexTrack = (i) => ({ id: plexId(i), name: TRACKS[i][0], artist: TRACKS[i][1] });
@@ -700,6 +808,17 @@
       }
       else if (a.kind === 'sound') { if (op === 'stop') delete actionState[id]; else actionState[id] = 'Playing'; }
     } else if (kind === 'sound-stop') { for (const a of c.controls?.actions || []) if ((!id || a.id === id) && actionState[a.id] === 'Playing') delete actionState[a.id]; }
+    else if (kind === 'equalizer') {
+      // value is the band's gain in tenths of a dB, like ControlDeck.Act
+      if (!equalizerState().available) return { ok: false, error: equalizerState().error };
+      // turning it off is always allowed; the rest needs the widget with its option, like the agent
+      if (op !== 'off' && !eqControl(c)) return { ok: false, error: "Allow the phone to control the equalizer in the Equalizer widget's settings first" };
+      // AudioEqualizer.Clamp: half-dB steps, a midpoint going to the even step like Math.Round
+      const halfEven = (x) => { const r = Math.round(x); return Math.abs(x % 1) === 0.5 && r % 2 !== 0 ? r - 1 : r; };
+      if (op === 'on') eq.enabled = true; else if (op === 'off') eq.enabled = false; else if (op === 'reset') eq.gains.fill(0);
+      else if (op === 'band' && +id >= 0 && +id < eq.gains.length && value != null && Math.abs(value) <= 120) eq.gains[+id] = halfEven(value / 5) * 0.5;
+      else return { ok: false, error: 'Unknown equalizer action' };
+    }
     else if (kind === 'power-arm' || kind === 'power') return { ok: false, error: 'Power controls are disabled in desktop settings' };
     else if (!['desktop', 'lock', 'monitor-off'].includes(kind)) return { ok: false, error: 'Unknown control' };
     return { ok: true };
@@ -739,13 +858,31 @@
       return json({ ok: true });
     }
     if (path === '/api/controls/spotify/state') return json(deckSpotify());
+    // Spotify library (#1283)
+    if (path === '/api/controls/spotify/library') {
+      const playlists = [['Desk focus', 'You'], ['Late night', 'You']].map(([name, artist], i) => ({ id: 'spotify:playlist:' + String(i).padStart(22, '0'), name, artist, image: null }));
+      if (q.get('view') === 'playlists') return json({ connected: true, items: playlists, more: false });
+      if (q.get('view') === 'liked' || playlists.some((p) => p.id === q.get('id'))) return json({ connected: true, items: TRACKS.map((_, i) => spotifyTrack(i)), more: false });
+      return json({ connected: false, error: 'That item is no longer available; refresh the list' });
+    }
     if (path.startsWith('/api/controls/spotify/action/') && method === 'POST') {
       const action = path.split('/').pop();
       if (action === 'play-queued') {
         const i = TRACKS.findIndex((_, n) => spotifyId(n) === q.get('id'));
         if (i < 0 || i === player.track) return json({ ok: false, error: 'That queue item is no longer available' });
         Object.assign(player, { track: i, posMs: 0, at: now(), playing: true });
-      } else if (action !== 'favorite' && action !== 'playlist') return json({ ok: false, error: 'Unknown Spotify control' });
+      } else if (action === 'play-track') {
+        const i = TRACKS.findIndex((_, n) => spotifyId(n) === q.get('id'));
+        if (i < 0) return json({ ok: false, error: 'That item is no longer available; refresh the list' });
+        Object.assign(player, { track: i, posMs: 0, at: now(), playing: true });
+      } else if (['play', 'pause', 'next', 'prev'].includes(action)) mediaAction(action);
+      else if (action === 'shuffle') spotifyModes.shuffle = q.get('id') === 'true';
+      else if (action === 'repeat') {
+        if (!['off', 'context', 'track'].includes(q.get('id'))) return json({ ok: false, error: 'Unknown Spotify control' });
+        spotifyModes.repeat = q.get('id');
+      } else if (action === 'favorite') spotifyModes.liked.add(player.track);
+      else if (action === 'unfavorite') spotifyModes.liked.delete(player.track);
+      else if (!['playlist', 'play-playlist'].includes(action)) return json({ ok: false, error: 'Unknown Spotify control' });
       return json({ ok: true });
     }
     if (path === '/api/controls/spotify/connect') return json({ error: 'Spotify sign-in needs the installed computer agent' }, 400);
@@ -823,8 +960,9 @@
       store.set('pb-demo-version', cfgVersion() + 1);
       return json({ version: cfgVersion() });
     }
-    if (path === '/api/volume' && method === 'POST') {
-      // the agent answers with the new volume state (AudioSnapshot)
+    if ((path === '/api/volume' || path === '/api/media/volume') && method === 'POST') {
+      // the agent answers with the new volume state (AudioSnapshot); the demo player has no mixer session of its own,
+      // so Now Playing's volume row falls back to the computer's volume, as on a PC whose player has none
       const op = q.get('op'), level = q.has('level') ? +q.get('level') : null;
       if (op === 'mute') audio.muted = !audio.muted;
       else if (op === 'up' || op === 'down') audio.volume = Math.max(0, Math.min(100, audio.volume + (op === 'up' ? 5 : -5)));
@@ -1015,8 +1153,69 @@
         name: String(p.name || '').trim() || 'Printer', state: k.enabled === true ? 'connected' : 'off', errorKind: null,
         updated: k.enabled === true ? now() - 2000 - i * 2000 : null, job: k.enabled === true ? jobs[i] || idle : null })) });
     }
+    // Jellyfin: the agent's answer from a made-up server with two users. As in the agent, only the sections a widget on an
+    // enabled page shows are filled, a user is needed for the two lists, and a poster is served only for an id handed out
+    if (path === '/api/jellyfin/test' && method === 'POST') {
+      const sent = parse(body) || {}, stored = (await config()).jellyfin || {};
+      if (!jfServer(sent.url)) return json({ ok: false, errorKind: 'config', users: [] });
+      const key = sent.apiKey ?? (jfSame(sent.url, stored.url) ? stored.apiKey : null);
+      if (!key?.trim()) return json({ ok: false, errorKind: 'noKey', users: [] });
+      if (!jfKey(key)) return json({ ok: false, errorKind: 'auth', users: [] });
+      return json({ ok: true, errorKind: null, users: JF_USERS });
+    }
+    if (path === '/api/jellyfin') return json(jfState(await config()));
+    if (path === '/api/jellyfin/poster') {
+      const s = jfState(await config());
+      const item = [...s.playing.map((p) => p.item), ...s.resume, ...s.latest].find((i) => i.poster && i.poster === q.get('id'));
+      if (!item) return new Response('', { status: 404 });
+      const hue = (parseInt(item.poster.slice(-2), 16) * 47) % 360;
+      return new Response(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300"><rect width="200" height="300" fill="hsl(${hue} 45% 32%)"/><circle cx="${40 + hue / 3}" cy="95" r="60" fill="hsl(${hue + 40} 60% 55%)"/><path d="M0 300V210L70 150l60 60 70-50v140z" fill="hsl(${hue} 50% 18%)"/></svg>`,
+        { headers: { 'Content-Type': 'image/svg+xml' } });
+    }
     // Website status: the agent's last check of each site (made up; never an address). The third one is down
     if (path === '/api/websites/test' && method === 'POST') return json({ ok: true, code: 200, ms: 84, errorKind: null, fingerprint: null });
+    // Task board: made-up Trello cards (an overdue one, one due today, one next week, one without a due date)
+    if (path === '/api/trello/open' && method === 'POST') return json({ ok: true });
+    if (path === '/api/trello') {
+      const day = 86_400_000, t0 = new Date(); t0.setHours(17, 0, 0, 0);
+      const card = (id, name, due, board, list, labels = [], done = false) => ({ id: id.repeat(24), name, due, done, board, list, labels });
+      // as the agent: a tap opens a card only while a Task board widget has "Open cards on the PC" on
+      const canOpen = shownWidgets(await config()).some((w) => w.type === 'trello' && w.options?.open === true);
+      return json({ enabled: true, canOpen, snapshot: { connected: true, error: null, updated: now() - 60000, checked: now() - 60000, cards: [
+        card('a', 'Send the invoice', t0.getTime() - 2 * day, 'Work', 'Doing', [{ name: 'Urgent', color: 'red' }]),
+        card('b', 'Review the release notes', t0.getTime(), 'Work', 'Review', [{ name: 'Docs', color: 'blue' }]),
+        card('c', 'Book the dentist', t0.getTime() + 5 * day, 'Home', 'To do', [{ name: '', color: 'green' }]),
+        card('d', 'Plan the garden', null, 'Home', 'Ideas'),
+      ] } });
+    }
+    // Gitea: made-up pull requests (two waiting for a review, two of the user's own with a CI state)
+    if (path === '/api/gitea') {
+      const g = (await config()).gitea || {};
+      if (!g.enabled) return json({ enabled: false, snapshot: null }); // the agent answers like this when Gitea is off
+      const pr = (repo, number, title, author, ci) => ({ repo, number, title, author, draft: number === 4, ci: ci || null, updated: now() - 3_600_000 * number });
+      return json({ enabled: true, snapshot: { user: 'vadim', notifications: 3, updatedAt: now() - 60_000, error: null,
+        reviewRequests: [pr('ersinkoc/phonebox', 1514, 'Stabilize the audio meter browser fixture', 'someone', null),
+          pr('ersinkoc/phonebox', 1523, 'Add the Gitea widget', 'contributor', null)],
+        myPrs: [pr('GooDAnDReaDY/phonebox', 1, 'Gitea: read the pull requests of your own server', 'vadim', 'SUCCESS'),
+          pr('GooDAnDReaDY/phonebox', 2, 'Document the Gitea access token', 'vadim', 'PENDING')],
+        notificationItems: [{ repo: 'ersinkoc/phonebox', title: 'Issue #42: the demo server is slow', type: 'Issue', updated: now() - 1_800_000 },
+          { repo: 'GooDAnDReaDY/phonebox', title: 'Release v0.11.1 is out', type: 'Release', updated: now() - 7_200_000 }] } });
+    }
+    // Mail: made-up unread counts for the accounts in the config (never a server or a user name)
+    if (path === '/api/mail/test' && method === 'POST') return json({ ok: true, errorKind: null, folders: [{ name: 'INBOX', unread: 3 }] });
+    if (path === '/api/mail') {
+      const c = (await config()).mail || { enabled: true, accounts: [{ name: 'Work', folders: 'INBOX, Clients' }, { name: 'Home' }] };
+      const made = [[3, 1], [0], [12]];
+      return json({ enabled: c.enabled === true, accounts: (c.accounts || []).slice(0, 4).map((a, i) => {
+        const name = String(a.name || '').trim() || 'Mail';
+        if (c.enabled !== true) return { name, state: 'off', errorKind: null, unread: 0, folders: [], checked: null };
+        const names = String(a.folders || '').split(',').map((f) => f.trim()).filter(Boolean);
+        // a folder called "Missing" is not found, as on a server that has no such folder: the others still count
+        const folders = (names.length ? names : ['INBOX']).map((f, j) => ({ name: f, unread: made[i % 3][j] ?? 0 })).filter((f) => f.name !== 'Missing');
+        const errorKind = names.includes('Missing') ? 'folder' : null;
+        return { name, state: folders.length || !errorKind ? 'ok' : 'error', errorKind, unread: folders.reduce((n, f) => n + f.unread, 0), folders, checked: now() - 30000 };
+      }) });
+    }
     if (path === '/api/websites') {
       const c = (await config()).websites || { enabled: true, sites: [{ name: 'Home Assistant' }, { name: 'Jellyfin' }, { name: 'Blog' }] };
       const made = [{ state: 'up', code: 200, ms: 84, errorKind: null }, { state: 'up', code: 200, ms: 142, errorKind: null },
@@ -1030,6 +1229,30 @@
         used.add(id);
         return c.enabled === true ? { id, name, ...made[i % 3], checked: now() - 20000 } : { id, name, state: 'off', code: null, ms: null, errorKind: null, checked: null };
       }) });
+    }
+    // Computer time: made-up minutes per app for each of the last 7 days (today last), summed as ComputerTime.Sum does. A
+    // layout saved without the section (the UI tests) is on; an ignored app's time is gone, and Clear deletes the rest
+    if (path.startsWith('/api/computer-time')) {
+      const c = await config(), s = c.computerTime || { enabled: true };
+      if (path === '/api/computer-time/clear' && method === 'POST') { store.set('pb-demo-computer-time-cleared', true); return json({ ok: true }); } // stored: the panel and Settings are two pages
+      const bare = (x) => String(x).trim().replace(/^"+|"+$/g, '').trim().replace(/^.*\\/, '').replace(/(\.exe\s*)+$/i, '').trim().toLowerCase(); // as ComputerTimeConfig.Name
+      const ignored = (s.ignore || []).map(bare);
+      const minutes = store.get('pb-demo-computer-time-cleared', false) ? [] : [['Visual Studio Code', 'Code', [190, 221, 64, 0, 205, 178, 126]], ['Google Chrome', 'chrome', [75, 88, 102, 46, 61, 93, 58]],
+        ['Slack', 'slack', [34, 41, 0, 0, 38, 29, 17]], ['Spotify', 'Spotify', [12, 9, 25, 31, 8, 14, 11]], ['Hades II', 'Hades2', [0, 0, 96, 142, 0, 45, 0]],
+        ['Figma', 'Figma', [22, 0, 0, 0, 47, 18, 9]], ['Windows Explorer', 'explorer', [6, 8, 3, 2, 5, 7, 4]]]
+        .filter(([name, process]) => !ignored.includes(bare(name)) && !ignored.includes(process.toLowerCase()));
+      const sum = (from, count) => {
+        const apps = minutes.map(([name, , days]) => ({ name, sec: 60 * days.slice(from).reduce((a, b) => a + b, 0) })).filter((a) => a.sec > 0).sort((a, b) => b.sec - a.sec);
+        return { sec: apps.reduce((a, b) => a + b.sec, 0), apps: apps.slice(0, count) };
+      };
+      if (path === '/api/computer-time/apps') return json({ apps: sum(0, Infinity).apps });
+      const w = panelWidget(c, q.get('widget'), 'computer-time');
+      if (!w) return json({ error: "this Computer time widget isn't on an enabled page of this phone" }, 404);
+      if (s.enabled !== true) return json({ supported: true, enabled: false });
+      const count = Math.min(12, Math.max(1, Number.isFinite(w.options?.count) ? Math.trunc(w.options.count) : 5));
+      const date = (ago) => { const d = new Date(); d.setDate(d.getDate() - ago); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+      return json({ supported: true, enabled: true, today: sum(6, count), week: sum(0, count), days: w.options?.chart === false ? null
+        : [0, 1, 2, 3, 4, 5, 6].map((i) => ({ date: date(6 - i), sec: 60 * minutes.reduce((a, [, , days]) => a + days[i], 0) })) });
     }
     // Settings › OctoPrint printers › Test: OctoPrint's answer as a server with a connected printer would give it
     if (path === '/api/octoprint/test' && method === 'POST') return json({ ok: true, errorKind: null, version: '1.10.3', state: 'Operational' });
@@ -1055,6 +1278,25 @@
         { name: 'X2D', state: 'connected', errorKind: null, updated: now() - 2000, job: job('RUNNING', 42, 97, 118, 284, 'Planetary gearbox v3', [219.5, 220, 59.8, 60, 38]) },
         { name: 'A1', state: 'connected', errorKind: null, updated: now() - 5000, job: job('FINISH', 100, 0, 96, 96, 'Cable clips', [32, 0, 30, 0]) },
       ] });
+    }
+    // A printer's camera: the picture the agent would pull from the printer's own stream (made up here)
+    if (path === '/api/bambu/camera') {
+      const c = await config();
+      const w = panelWidget(c, q.get('widget'), 'bambu');
+      if (!w) return json({ error: "this Bambu widget isn't on an enabled page of this phone" }, 404);
+      // only the two camera modes, and only the printer the widget names
+      const mode = String(w.options?.camera || 'off').trim().toLowerCase();
+      if (mode !== 'snapshot' && mode !== 'live') return json({ state: 'off' }, 404);
+      const named = String(w.options?.printer || '').trim();
+      const asked = String(q.get('printer') || '').trim();
+      if (!named || (asked && asked.toLowerCase() !== named.toLowerCase())) return json({ state: 'notFound' }, 404);
+      const name = named;
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
+        + '<stop offset="0" stop-color="#1f2937"/><stop offset="1" stop-color="#0b1220"/></linearGradient></defs>'
+        + '<rect width="320" height="180" fill="url(#g)"/><circle cx="160" cy="80" r="34" fill="none" stroke="#2dd4bf" stroke-width="6"/>'
+        + '<circle cx="160" cy="80" r="12" fill="#2dd4bf"/><text x="160" y="152" text-anchor="middle" font-family="system-ui,sans-serif" '
+        + 'font-size="20" font-weight="700" fill="#e5e7eb">' + name.replace(/[<>&]/g, '') + '</text></svg>';
+      return new Response(svg, { status: 200, headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store' } });
     }
     // the Steam library as the agent reads it from Steam's files: made-up games, covers drawn below
     if (path === '/api/steam/library') {
@@ -1154,6 +1396,26 @@
         servers: [{ id: 'g1', name: 'Friends', icon: null, unread: !dc.chatSeen }],
         channels: picker && q.get('guild') === 'g1' ? [{ id: 't1', name: 'general', unread: !dc.chatSeen }, { id: 't2', name: 'memes', unread: false }] : null });
     }
+    // the soundboard (DiscordMonitor.SoundsAsync): Discord's own sounds and two of Friends', only while you are in a call
+    if (path === '/api/discord/sounds') {
+      const c = await config();
+      if (!dcOn(c) || !shownWidgets(c).some((w) => w.type === 'discord')) return json({ ready: false, code: 'off' });
+      const control = c.discord?.allowControl === true || dcControl(c); // ControlAllowed(cfg, "sound"): the bar's Control doesn't count
+      if (!dc.in) return json({ ready: false, code: 'noCall', control });
+      return json({ ready: true, control, sounds: DEMO_SOUNDS.map(([id, name, emoji, guildId]) => ({ id, name, emoji, guildId })) });
+    }
+    if (path === '/api/discord/sound' && method === 'POST') {
+      const c = await config();
+      const no = (code, error) => json({ error, code }, 400);
+      if (!(c.discord?.allowControl === true || dcControl(c))) return no('off', "controlling Discord is turned off in the widget's settings and in Settings › General › Discord");
+      if (!dc.in) return no('noCall', 'join a voice channel to play sounds');
+      const snd = DEMO_SOUNDS.find(([id, , , guildId]) => id === q.get('id') && (guildId || '') === (q.get('guild') || ''));
+      if (!snd) return no('unknown', 'not a sound Discord listed');
+      // Discord's own cooldown, passed on in its words
+      if (dc.soundAt && now() - dc.soundAt < 1500) return no('refused', 'You are on cooldown');
+      dc.soundAt = now(); dc.played = snd[1];
+      return json({ ok: true });
+    }
     if (path === '/api/discord/chat/choose' && method === 'POST') { const ch = q.get('channel'); dc.chatIn = ch === 'voice' ? null : ch; return json({ ok: true }); }
     if (path === '/api/discord/chat/open' && method === 'POST') {
       const c = await config();
@@ -1168,8 +1430,8 @@
       return json({ ok: true });
     }
     if (path === '/api/phones') return json([
-      { id: '3f9a1c0d7b2e', model: 'UMIDIGI BISON', lastSeen: now() - 2000, via: 'USB', webView: 'com.google.android.webview/134.0.6998.135', webviewProblem: null, name: null, pages: null },
-      { id: 'c81e728d9d4c', model: 'samsung SM-X200', lastSeen: now() - 140000, via: 'Wi-Fi', webView: 'com.google.android.webview/134.0.6998.135', webviewProblem: null, name: null, pages: null },
+      { id: '3f9a1c0d7b2e', model: 'UMIDIGI BISON', lastSeen: now() - 2000, via: 'USB', webView: 'com.google.android.webview/134.0.6998.135', webviewProblem: null, name: null, pages: null, appVersion: VERSION },
+      { id: 'c81e728d9d4c', model: 'samsung SM-X200', lastSeen: now() - 140000, via: 'Wi-Fi', webView: 'com.google.android.webview/134.0.6998.135', webviewProblem: null, name: null, pages: null, appVersion: VERSION },
     ]);
     if (path === '/api/network/adapters') return json([{ name: 'Ethernet', description: 'Intel(R) Ethernet Controller I225-V', auto: true },
       { name: 'Wi-Fi', description: 'Intel(R) Wi-Fi 6E AX211 160MHz', auto: true }, { name: 'WireGuard', description: 'WireGuard Tunnel', auto: false }]);
@@ -1235,10 +1497,39 @@
       const c = await config();
       const w = panelWidget(c, q.get('widget'), 'camera');
       if (!w) return json({ state: 'unknown' }, 404);
-      if (!w.options?.camera || !(c.cameras?.sources || []).some((s) => s.id === w.options.camera)) return json({ state: 'pick' }, 404);
+      const source = (c.cameras?.sources || []).find((s) => s.id === w.options?.camera);
+      if (!source) return json({ state: 'pick' }, 404);
+      // this computer's screen (#1131): its own switch, and over Wi-Fi only when allowed (the demo's phone is on Wi-Fi
+      // when window.__demoTransport says so)
+      // A browser tab (the /cast page) follows the same switches and sign; the demo shares one only while
+      // window.__demoTab is set, like a page that is open and sharing
+      const computer = source.kind === 'desktop' || source.kind === 'tab';
+      if (computer && !c.cameras.desktop) return json({ state: 'screen-off' }, 403);
+      if (computer && window.__demoTransport === 'wifi' && !c.cameras.desktopOverWifi) return json({ state: 'screen-wifi' }, 403);
+      // the screen only to a widget that shows its sign (screen=1), and that sign only over the screen
+      if (computer !== (q.get('screen') === '1')) return json({ state: 'screen-changed' }, 409);
+      if (source.kind === 'tab' && !window.__demoTab) return json({ state: 'tab-waiting' }, 503);
       const d = new Date(), x = (d.getTime() / 25) % 640;
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><rect width="640" height="360" fill="#1f2937"/><rect y="250" width="640" height="110" fill="#374151"/><rect x="${x.toFixed(0)}" y="0" width="6" height="360" fill="#22d3ee" opacity=".5"/><text x="16" y="34" fill="#fff" font-family="monospace" font-size="22">CAM 1  ${d.toTimeString().slice(0, 8)}</text></svg>`;
       return new Response(svg, { status: 200, headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store' } });
+    }
+    if (path === '/api/conversation/process' && method === 'POST') {
+      const w = panelWidget(await config(), q.get('widget'), 'ha-voice');
+      if (!w)
+        return json({ error: 'the Home Assistant voice widget is not enabled', errorCode: 'widgetDisabled' }, 403);
+      if (w.options?.control !== true)
+        return json({ error: 'voice control is turned off', errorCode: 'widgetDisabled' }, 403);
+      const cleanText = (value) => {
+        if (typeof value !== 'string') return '';
+        return value.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim()
+          .split(/\s+/).filter(Boolean).join(' ');
+      };
+      let requestBody = null;
+      try { requestBody = typeof body === 'string' ? JSON.parse(body) : body; } catch (_) {}
+      const recognized = cleanText(requestBody?.text || '');
+      if (!recognized) return json({ error: 'nothing was recognized', errorCode: 'nothingRecognized' }, 400);
+      if (recognized.length > 1000) return json({ error: 'the text is too long', errorCode: 'textTooLong' }, 413);
+      return json({ ok: true, reply: 'Demo: Home Assistant would answer your command.' });
     }
     if (path === '/api/dictate' && method === 'POST') {
       if (panelWidget(await config(), q.get('widget'), 'dictate')?.options?.control !== true)
@@ -1359,8 +1650,11 @@
     if (path === '/api/refresh' && method === 'POST') return json(emit('refresh'));
     // settings page
     if (path === '/api/catalog') return json(await loadCatalog());
+    // Settings › Plugins: the demo installs nothing, so the list is empty (an install answers a plain failure)
+    if (path === '/api/plugins' || path === '/api/plugins/rescan') return json({ plugins: [], limits: { maxPlugins: 30, maxZipBytes: 4 * 1024 * 1024 }, version: String(cfgVersion()), before: null });
     if (path === '/api/settings') {
       if (method === 'PUT') {
+        const old = (await config()).jellyfin || {}; // read first: nothing is waited for between the version check and the save
         // a save over settings that changed since this page loaded them is refused, as by the agent (X-Config-Version)
         const loaded = headers.get('X-Config-Version');
         if (loaded && +loaded !== cfgVersion()) return json({ error: 'The settings were changed in another tab or window after this one loaded them. Reload the page to see them; the changes made here were not saved.' }, 409);
@@ -1368,11 +1662,22 @@
         if (!c || typeof c !== 'object') return json({ error: 'the settings are not valid JSON' }, 400);
         (c.pages || []).forEach((p, i) => { p.id ||= `page-${i + 1}`; p.title ||= 'Page'; const seen = {}; (p.widgets || []).forEach((w) => { if (!w.id) { const n = (seen[w.type] = (seen[w.type] || 0) + 1); w.id = `${w.type}-${Date.now() % 100000}-${n}`; } }); });
         (c.shortcuts || []).forEach((s, i) => { s.id ||= `shortcut-${i + 1}`; });
+        if (c.jellyfin) { // the key is write-only: left out it is kept, for the same address only, and "" removes it
+          const j = c.jellyfin, turnedOn = j.enabled && !old.enabled; // a stored mistake is refused only when it is turned on
+          j.apiKey = (j.apiKey ?? (jfSame(j.url, old.url) ? old.apiKey : null))?.trim();
+          j.url = j.url?.trim() || null;
+          if (j.url && (turnedOn || j.url !== old.url) && !jfServer(j.url)) return json({ error: 'The Jellyfin address must start with https://, or with http:// for a server on your local network' }, 400);
+          if (j.apiKey && (turnedOn || j.apiKey !== old.apiKey) && !jfKey(j.apiKey)) return json({ error: 'The Jellyfin API key can only have letters and digits' }, 400);
+          if (!j.apiKey) delete j.apiKey;
+          delete j.apiKeySet;
+        }
         store.set('pb-demo-config', c);
         store.set('pb-demo-version', cfgVersion() + 1);
         return json({ version: cfgVersion() });
       }
-      return json(await config(), 200, { 'X-Config-Version': String(cfgVersion()) });
+      const shown = JSON.parse(JSON.stringify(await config()));
+      if (shown.jellyfin) { shown.jellyfin.apiKeySet = !!shown.jellyfin.apiKey; delete shown.jellyfin.apiKey; }
+      return json(shown, 200, { 'X-Config-Version': String(cfgVersion()) });
     }
     if (path === '/api/info') return json({ version: VERSION, os: window.__demoOs || 'windows', sensors: { lhm: 'connected' }, configPath: 'browser storage (demo)', logPath: '—', adb: 'demo', connected: true, devices: ['DEMO0001'], appMissing: [], usbProblem: null, webviewProblem: null });
     // Pairing over Wi-Fi: a placeholder pattern instead of real QR codes (the demo has no agent to pair with)
@@ -1411,6 +1716,8 @@
       return json({ error: 'code not in watchlist' }, 404);
     }
     if (path === '/api/workbuddy/hook') return json({ installed: false, path: '~/.workbuddy/settings.json' });
+    // the Pet widget's own Claude Code hook (Settings › AI), off until installed
+    if (path === '/api/pet/hook') return json({ installed: false, path: '' });
     // what WorkBuddy's Allow always remembered (WorkBuddyAlways.ForSettings), with Forget (?key=) and Forget all
     if (path === '/api/workbuddy/always') {
       let list = store.get('pb-demo-wb-always', null) ?? [
@@ -1449,6 +1756,11 @@
     const url = new URL(typeof input === 'string' ? input : input.url, location.href);
     const i = url.pathname.indexOf('/api/');
     if (url.origin !== location.origin || i < 0) return realFetch(input, init);
+    // the demo has no custom font: a config that sets customFont asks the network, where a test answers
+    // (custom-font.spec.js) and the site has nothing, so the panel keeps the original font
+    if (url.pathname.slice(i) === '/api/font') return realFetch(input, init);
+    // the Pet widget's characters are PNG frames on the computer: the demo has none, and the tests serve their own
+    if (url.pathname.slice(i).startsWith('/api/pets')) return realFetch(input, init);
     return handle((init.method || 'GET').toUpperCase(), url.pathname.slice(i), url.searchParams, init.body, new Headers(init.headers || {}));
   };
 
@@ -1481,6 +1793,8 @@
   }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['src'] });
 
   // A pretend Android bridge for phone-only widgets.
+  const DEMO_QUEUE = { active: 1, items: [['Harbour Lights', 'Quiet Lanes'], ['Glass Rivers', 'Quiet Lanes'], ['Static Bloom', 'Northern Rooms'],
+    ['Late Ferry', 'Hollow Pines'], ['Copper Skies', 'Neon Harbor'], ['Small Hours', 'Low Tide Lights']].map(([title, artist], i) => ({ id: String(7001 + i), title, artist })) };
   if (!window.Android && document.currentScript.dataset.panel !== undefined)
     window.Android = { battery: () => JSON.stringify({ level: 82, plugged: true, temp: 29.5 }), transport: () => 'usb', version: () => VERSION,
       is24Hour: () => !new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12,
@@ -1488,7 +1802,11 @@
       // the Apps (this device) widget: made-up apps without icons (the widget shows their first letters); opening does nothing
       phoneApps: () => JSON.stringify(['Browser', 'Calculator', 'Calendar', 'Camera', 'Clock', 'Contacts', 'Files', 'Gallery', 'Maps',
         'Messages', 'Music', 'Notes', 'Phone', 'Recorder', 'Settings', 'Weather'].map((name) => ({ id: 'com.example.' + name.toLowerCase(), name }))),
-      launchApp: () => true };
+      launchApp: () => true,
+      // the Phone queue widget: a made-up queue of the phone's music app; a tap moves the playing mark
+      phoneQueue: () => JSON.stringify({ app: 'Symfonium', ...DEMO_QUEUE.items[DEMO_QUEUE.active], playing: true, queueTitle: 'Evening mix',
+        active: DEMO_QUEUE.items[DEMO_QUEUE.active].id, total: DEMO_QUEUE.items.length, items: DEMO_QUEUE.items }),
+      phoneQueuePlay: (key, id) => { const i = DEMO_QUEUE.items.findIndex((t) => t.id === id); if (i >= 0) DEMO_QUEUE.active = i; return i >= 0; } };
 
   // Served by tools/demo-server.py: webhooks sent to that server with curl arrive here. Each tab applies them itself.
   if (document.currentScript.dataset.relay !== undefined && window.EventSource) {
@@ -1502,7 +1820,7 @@
   }
 
   window.PhoneBoxDemo = { emit, ask,
-    reset() { localStorage.removeItem('pb-demo-config'); store.set('pb-demo-version', cfgVersion() + 1); },
+    reset() { localStorage.removeItem('pb-demo-config'); localStorage.removeItem('pb-demo-computer-time-cleared'); store.set('pb-demo-version', cfgVersion() + 1); },
     // the agent restarted: PushStore keeps events in memory only, so its counter and backlog start over
     restart() { seq = 0; events.length = 0; } };
 })();

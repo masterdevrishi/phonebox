@@ -69,14 +69,15 @@ public static class ChecklistEdit
             if (expect is null) return new(400, "expect is missing");
         }
 
-        // Work on a copy: cfg.Get() is the shared, cached config, and a save may still refuse.
-        var copy = JsonSerializer.Deserialize<AgentConfig>(JsonSerializer.Serialize(cfg.Get(), ConfigStore.WriteOpts), ConfigStore.WriteOpts);
+        // Work on a copy: the live config is shared, and a save may still refuse.
+        var (current, liveVersion) = cfg.GetLive();
+        var copy = JsonSerializer.Deserialize<AgentConfig>(JsonSerializer.Serialize(current, ConfigStore.WriteOpts), ConfigStore.WriteOpts);
         var widget = copy?.Pages?.FirstOrDefault(p => p.Id == pageId)?.Widgets?.FirstOrDefault(w => w.Id == widgetId);
         if (widget is null) return new(404, "widget not found");
         if (widget.Type != "checklist") return new(400, "option not allowed");
 
         // always over the list the phone has shown: newer settings may hold another list
-        if (version != cfg.Version) return new(409, ConfigStore.Conflict);
+        if (version != liveVersion) return new(409, ConfigStore.Conflict);
         var list = Read(widget);
         if ((op is "rename" or "remove") && (at >= list.Count || list[at] != expect!.Trim())) return new(409, "the list changed");
         switch (op)

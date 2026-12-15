@@ -162,7 +162,7 @@ public sealed class FeedMonitor(ConfigStore config, ILogger<FeedMonitor> log) : 
     /// Linux, with the address as one argument. rundll32 and open pass it on and exit, so one that hangs is ended after
     /// 15 s; xdg-open can become the browser itself on some desktops, so it is left running.
     /// </summary>
-    private static void OpenInBrowser(Uri uri)
+    internal static void OpenInBrowser(Uri uri)
     {
         var psi = BrowserStart(uri, OperatingSystem.IsWindows(), OperatingSystem.IsMacOS());
         var p = Process.Start(psi) ?? throw new InvalidOperationException("the browser launcher did not start");
@@ -251,7 +251,8 @@ internal static class FeedHttp
         return allowPrivate && IsPrivate(ip);
     }
 
-    private static bool IsPrivate(IPAddress ip)
+    /// <summary>An address of the local network: 10/8, 172.16/12, 192.168/16, the CGNAT range and the IPv6 ULA.</summary>
+    internal static bool IsPrivate(IPAddress ip)
     {
         var b = ip.GetAddressBytes();
         if (ip.AddressFamily == AddressFamily.InterNetwork)

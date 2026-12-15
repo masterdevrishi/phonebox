@@ -83,7 +83,9 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
 
     /// <summary>A phone whose app update to the latest release failed has not had a successful retry yet.</summary>
     private bool PhoneRetryPending => _latest?.Version is { } latest && _phoneRetryFor == latest
-        && _phoneRetry.Any(cfg.Get().UsesUsbDevice);
+        // each phone under the serial it is attached by now (a Wi-Fi phone on a new port), or, unplugged, under its stable
+        // name as before: a failed phone keeps the update pending while it is away
+        && _phoneRetry.Any(id => adb.AllDevices.Where(d => adb.StableIdOf(d) == id).DefaultIfEmpty(id).Any(adb.UsesDevice));
 
     public UpdateStatus Status(bool includeAndroid = true)
     {
@@ -146,6 +148,14 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
             _state = "idle";
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            // a repository with no release yet (this copy's own, see UpdateConfig.ForkRepo): nothing to install, not an error
+            _latest = null;
+            _lastCheck = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            _error = null;
+            _state = "idle";
+        }
         catch (Exception ex)
         {
             _error = "Update check failed: " + ex.Message;
@@ -224,7 +234,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
     /// </summary>
     public async Task<string?> InstallAppAsync(CancellationToken ct = default)
     {
-        var targets = adb.MissingApp.Where(cfg.Get().UsesUsbDevice).ToArray();
+        var targets = adb.MissingApp.Where(adb.UsesDevice).ToArray();
         if (targets.Length == 0) return "no connected phone is missing the app";
         if (!await _gate.WaitAsync(0, ct)) return "an update is already running";
         try
@@ -240,7 +250,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
             {
                 try
                 {
-                    if (!cfg.Get().UsesUsbDevice(serial)) continue;
+                    if (!adb.UsesDevice(serial)) continue;
                     attempted = true;
                     // for the user on the screen only, not every user and profile on the phone (#960)
                     if (await ForegroundUserAsync(adbExe, serial, ct) is not { } user)
@@ -315,8 +325,13 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
         var latest = _latest;
         if (appVersion is not { Length: > 0 and < 32 } || latest?.Apk is null || latest.Sums is null || !Newer(latest.Version, appVersion))
             return (PhoneApkState.None, null, null);
-        if (_phoneApk is { } ready && ready.Version == latest.Version && File.Exists(ready.Path) && HashMatches(ready.Path, ready.Sha256))
-            return (PhoneApkState.Ready, ready.Path, ready.Version);
+        if (_phoneApk is { } ready && ready.Version == latest.Version)
+        {
+            if (IsReadyPhoneApk(ready))
+                return (PhoneApkState.Ready, ready.Path, ready.Version);
+            // Clear the stale reference so concurrent callers don't keep probing a file that is being deleted/replaced.
+            Interlocked.CompareExchange(ref _phoneApk, null, ready);
+        }
         if (latest.Version == _phoneApkFailedVersion && DateTime.UtcNow < _phoneApkRetryAt)
             return (PhoneApkState.Failed, null, null);
         _ = Task.Run(() => PrefetchPhoneApkAsync(life.ApplicationStopping));
@@ -412,7 +427,8 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
         var adbExe = AdbReverse.FindAdb(cfg.Get().AdbPath) ?? throw new InvalidOperationException("adb not found");
         var connected = adb.Devices.Split(", ", StringSplitOptions.RemoveEmptyEntries);
         var retry = _phoneRetryFor == _latest.Version ? _phoneRetry : [];
-        var targets = PhoneTargets(connected, appCurrent, retry);
+        // kept by each phone's stable name (a remembered phone's serial number), so a Wi-Fi phone on a new port is still due
+        var targets = PhoneTargets(connected, appCurrent, retry, adb.StableIdOf);
         // the phones that "Phone to use" leaves out are not updated: name them, so the log says why
         foreach (var other in adb.AllDevices.Except(connected).Where(d => !cfg.Get().IgnoredDeviceSerials.Contains(d, StringComparer.Ordinal)))
             SkipOnce(other, AgentConfig.IsNetworkSerial(other)
@@ -426,12 +442,13 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
         void Failed(string serial, string why, bool refused)
         {
             failed.Add((serial, why));
-            _phoneFailures[serial] = NextPhoneFailure(_phoneFailures.GetValueOrDefault(serial), _latest!.Version, why, refused, Clock());
+            var id = adb.StableIdOf(serial);
+            _phoneFailures[id] = NextPhoneFailure(_phoneFailures.GetValueOrDefault(id), _latest!.Version, why, refused, Clock());
             SkipOnce(serial, why, LogLevel.Warning);
         }
         foreach (var serial in targets)
         {
-            if (!cfg.Get().UsesUsbDevice(serial)) continue;
+            if (!adb.UsesDevice(serial)) continue;
             string output;
             try
             {
@@ -439,7 +456,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
                 // Only for the user on the screen: an app in Dual Messenger or Secure Folder alone is left alone (#960).
                 var user = await ForegroundUserAsync(adbExe, serial, ct);
                 var dump = user is null ? "" : await InstalledDumpAsync(adbExe, serial, ct);
-                if (!cfg.Get().UsesUsbDevice(serial)) continue;
+                if (!adb.UsesDevice(serial)) continue;
                 var installed = user is { } u ? AppInstalledFor(dump, u) : null;
                 // no answer from the phone: not installed on a guess, and it stays pending, so the next round asks again
                 if (installed is null)
@@ -464,7 +481,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
                 if (AppCurrentOn(dump, _latest.Version))
                 {
                     updated++;
-                    _phoneFailures.TryRemove(serial, out _);
+                    _phoneFailures.TryRemove(adb.StableIdOf(serial), out _);
                     log.LogInformation("phone app on {Serial} is already {Version}", serial, _latest.Version);
                     continue;
                 }
@@ -472,7 +489,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
                 // the loop waits before it sends the app again. The checks above send nothing and still run each round, so
                 // a phone updated by hand is no longer pending. A waiting phone stays pending with its reason; Update now
                 // tries at once.
-                if (_phoneFailures.TryGetValue(serial, out var last) && PhoneWaits(last, _latest.Version, automatic, Clock()))
+                if (_phoneFailures.TryGetValue(adb.StableIdOf(serial), out var last) && PhoneWaits(last, _latest.Version, automatic, Clock()))
                 {
                     failed.Add((serial, last.Why));
                     continue;
@@ -497,7 +514,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
                 continue;
             }
             updated++;
-            _phoneFailures.TryRemove(serial, out _);
+            _phoneFailures.TryRemove(adb.StableIdOf(serial), out _);
             log.LogInformation("phone app on {Serial} updated to {Version}", serial, _latest.Version);
             try { await Run(adbExe, ["-s", serial, "shell", "am", "start", "-n", AdbReverse.PanelActivity], ct); }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -505,7 +522,8 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
                 log.LogInformation("{Serial}: could not open the panel after the update ({Msg})", serial, ex.Message); // updated anyway
             }
         }
-        _phoneRetry = NextPhoneRetry(retry, attempted.ToArray(), failed.Select(f => f.Serial).Concat(targets.Except(attempted)).ToArray());
+        _phoneRetry = NextPhoneRetry(retry, attempted.Select(adb.StableIdOf).ToArray(),
+            failed.Select(f => f.Serial).Concat(targets.Except(attempted)).Select(adb.StableIdOf).ToArray());
         _phoneRetryFor = _latest.Version;
         // a phone that failed keeps the update pending (Status), whatever version the other phones report. Returned, not
         // thrown: Failed has logged it once, and the caller would log it again every minute.
@@ -725,27 +743,42 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
     /// <summary>Release asset download links → the same assets on api.github.com (filled by <see cref="CheckAsync"/>).</summary>
     private readonly Dictionary<string, string> _apiUrls = [];
 
-    private async Task<string> DownloadAsync(string url, string name, CancellationToken ct)
+    /// <summary>Maximum time to wait for the next chunk of a release asset download before treating it as stalled (#1389).</summary>
+    internal TimeSpan DownloadStallTimeout { get; set; } = TimeSpan.FromSeconds(60);
+
+    internal async Task<string> DownloadAsync(string url, string name, CancellationToken ct)
     {
         Directory.CreateDirectory(DownloadsDir);
         var path = Path.Combine(DownloadsDir, name);
         if (File.Exists(path)) return path;
         var tmp = path + ".part";
-        try { await DownloadToAsync(url, null, tmp, ct); }
-        catch (Exception ex) when (Transient(ex, ct) && _apiUrls.TryGetValue(url, out var api))
+        log.LogInformation("downloading {Name}", name);
+        try
         {
-            // github.com's download links sometimes answer 504 while the API serves the same file fine
-            log.LogInformation("download of {Name} failed ({Msg}); trying the GitHub API", name, ex.Message);
-            try { await DownloadToAsync(api, "application/octet-stream", tmp, ct); }
-            catch (Exception ex2) when (Transient(ex2, ct))
+            try { await DownloadToAsync(url, null, tmp, ct); }
+            catch (Exception ex) when (Transient(ex, ct) && _apiUrls.TryGetValue(url, out var api))
             {
-                var token = await GhTokenAsync(ct);
-                if (token is null) throw;
-                await DownloadToAsync(api, "application/octet-stream", tmp, ct, token);
+                // github.com's download links sometimes answer 504 while the API serves the same file fine
+                log.LogInformation("download of {Name} failed ({Msg}); trying the GitHub API", name, ex.Message);
+                try { await DownloadToAsync(api, "application/octet-stream", tmp, ct); }
+                catch (Exception ex2) when (Transient(ex2, ct))
+                {
+                    var token = await GhTokenAsync(ct);
+                    if (token is null) throw;
+                    await DownloadToAsync(api, "application/octet-stream", tmp, ct, token);
+                }
             }
+            File.Move(tmp, path, true);
+            return path;
         }
-        File.Move(tmp, path, true);
-        return path;
+        catch (Exception ex)
+        {
+            log.LogWarning("download of {Name} failed: {Msg}", name, ex.Message);
+            try { if (File.Exists(tmp)) File.Delete(tmp); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            throw;
+        }
     }
 
     /// <summary>
@@ -820,8 +853,24 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
         using var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         res.EnsureSuccessStatusCode();
         await using var src = await res.Content.ReadAsStreamAsync(ct);
-        await using var dst = File.Create(file);
-        await src.CopyToAsync(dst, ct);
+        await using (var dst = File.Create(file))
+        {
+            var buf = new byte[81920];
+            using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            while (true)
+            {
+                stall.CancelAfter(DownloadStallTimeout);
+                int read;
+                try { read = await src.ReadAsync(buf, stall.Token); }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    throw new TaskCanceledException($"Download stalled (no data for {DownloadStallTimeout.TotalSeconds:0.#}s)");
+                }
+                if (read == 0) break;
+                await dst.WriteAsync(buf.AsMemory(0, read), ct);
+            }
+            stall.CancelAfter(Timeout.InfiniteTimeSpan);
+        }
     }
 
     /// <summary>Removes *.old files left behind by the previous update, plus old downloads.</summary>
@@ -1112,8 +1161,8 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
         System.Text.RegularExpressions.Regex.Match(dumpsys, @"versionName=(\S+)") is { Success: true } m
         && Version.TryParse(latest, out var l) && Version.TryParse(m.Groups[1].Value.Split('-')[0], out var i) && i >= l;
 
-    internal static string[] PhoneTargets(string[] connected, bool appCurrent, string[] retry) =>
-        appCurrent ? connected.Where(retry.Contains).ToArray() : connected;
+    internal static string[] PhoneTargets(string[] connected, bool appCurrent, string[] retry, Func<string, string>? idOf = null) =>
+        appCurrent ? connected.Where(d => retry.Contains(idOf?.Invoke(d) ?? d)).ToArray() : connected;
 
     /// <summary>The phones still waiting for the update: earlier failures not tried now, plus the ones that failed now.</summary>
     internal static string[] NextPhoneRetry(string[] retry, string[] attempted, string[] failed) =>
@@ -1164,6 +1213,13 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
             if (name == fileName) return hex.ToLowerInvariant();
         }
         return null;
+    }
+
+    /// <summary>True when the cached APK exists on disk and still matches its SHA-256; treats a transient sharing violation during replacement as not ready.</summary>
+    private static bool IsReadyPhoneApk(PhoneApk ready)
+    {
+        try { return File.Exists(ready.Path) && HashMatches(ready.Path, ready.Sha256); }
+        catch (IOException) { return false; }
     }
 
     /// <summary>True when the file's SHA-256 is the expected one (hex, any case).</summary>

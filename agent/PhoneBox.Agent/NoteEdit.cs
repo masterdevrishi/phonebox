@@ -19,9 +19,10 @@ public static class NoteEdit
         if (text is null) return new(400, "text expected");
         if (text.Length > MaxLength) return new(400, "text too long");
 
-        // Work on a copy: cfg.Get() is the shared, cached config, and a save may still refuse.
-        var version = expectedVersion ?? cfg.Version;
-        var json = JsonSerializer.Serialize(cfg.Get(), ConfigStore.WriteOpts);
+        // Work on a copy: the live config is shared, and a save may still refuse.
+        var (current, liveVersion) = cfg.GetLive();
+        var version = expectedVersion ?? liveVersion;
+        var json = JsonSerializer.Serialize(current, ConfigStore.WriteOpts);
         var copy = JsonSerializer.Deserialize<AgentConfig>(json, ConfigStore.WriteOpts);
         var page = copy?.Pages?.FirstOrDefault(p => p.Id == pageId);
         var widget = page?.Widgets?.FirstOrDefault(w => w.Id == widgetId);

@@ -13,7 +13,7 @@
     <Product>PhoneBox</Product>
     <Company>PhoneBox</Company>
     <Description>PhoneBox desktop agent: feeds the PhoneBox Android desk panel over USB or Wi-Fi.</Description>
-    <Version>0.10.13</Version>
+    <Version>0.11.4</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- a background app on a desktop: the Web SDK's server GC keeps a heap per core, gigabytes on a 10-core Mac (#1048) -->
     <ServerGarbageCollection>false</ServerGarbageCollection>
@@ -23,7 +23,7 @@
     <!-- no console window; lives in the system tray -->
     <OutputType>WinExe</OutputType>
     <UseWindowsForms>true</UseWindowsForms>
-    <SatelliteResourceLanguages>en;tr;de;fr;es;it;pt;pt-BR;ro;nl;pl;ru;el;vi;zh-Hans;ja;ko;id;th;uk;hi;cs;ar;zh-Hant</SatelliteResourceLanguages>
+    <SatelliteResourceLanguages>en;tr;de;fr;es;it;pt;pt-BR;ro;nl;pl;ru;el;vi;zh-Hans;ja;ko;id;th;uk;hi;cs;ar;fa;zh-Hant</SatelliteResourceLanguages>
     <ApplicationIcon>phonebox.ico</ApplicationIcon>
   </PropertyGroup>
 
@@ -48,9 +48,11 @@
 
   <ItemGroup>
     <!-- QR codes for pairing a phone over Wi-Fi (settings page) -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
     <PackageReference Include="QRCoder" Version="1.9.0" />
     <!-- the MQTT client (Settings › General › MQTT); exact version, the broker package is test-only -->
     <PackageReference Include="MQTTnet" Version="[5.2.0.1603]" />
+    <PackageReference Include="MailKitLite" Version="[4.18.1]" />
   </ItemGroup>
 
   <ItemGroup>
@@ -65,6 +67,7 @@
     <EmbeddedResource Include="phonebox.ico" LogicalName="phonebox.ico" />
     <EmbeddedResource Include="Unix/notifier.swift" LogicalName="notifier.swift" />
     <EmbeddedResource Include="settings.html" LogicalName="settings.html" />
+    <EmbeddedResource Include="cast.html" LogicalName="cast.html" />
     <EmbeddedResource Include="widgets.json" LogicalName="widgets.json" />
     <EmbeddedResource Include="templates.json" LogicalName="templates.json" />
     <!-- the phone's panel, served at /panel/ for the live preview in the layout editor -->
@@ -79,8 +82,13 @@
 
   <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('OSX'))">
     <MacPasteboardSource>$(MSBuildProjectDirectory)/Unix/MacPasteboard.m</MacPasteboardSource>
+    <MacMediaSource>$(MSBuildProjectDirectory)/Unix/MacMedia.m</MacMediaSource>
     <MacPasteboardArch Condition="'$(RuntimeIdentifier)' == 'osx-arm64'">-arch arm64</MacPasteboardArch>
     <MacPasteboardArch Condition="'$(RuntimeIdentifier)' == 'osx-x64'">-arch x86_64</MacPasteboardArch>
+    <MacMediaEnabled Condition="'$(RuntimeIdentifier)' == '' or $([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('osx-'))">true</MacMediaEnabled>
+    <!-- macOS is the only platform that bundles its native libraries: the .app has no loose code next to the executable to
+         sign, so the pasteboard shim and SQLite's e_sqlite3 travel inside the exe and are extracted at startup. Windows and
+         Linux keep them loose (release.yml) and package them next to the agent. -->
     <IncludeNativeLibrariesForSelfExtract Condition="'$(PublishSingleFile)' == 'true'">true</IncludeNativeLibrariesForSelfExtract>
   </PropertyGroup>
 
@@ -88,6 +96,12 @@
           Condition="$([MSBuild]::IsOSPlatform('OSX'))">
     <MakeDir Directories="$(IntermediateOutputPath)" />
     <Exec Command="/usr/bin/clang -dynamiclib -O2 -fobjc-exceptions -framework Foundation $(MacPasteboardArch) -o &quot;$(IntermediateOutputPath)libPhoneBoxPasteboard.dylib&quot; &quot;$(MacPasteboardSource)&quot;" />
+  </Target>
+
+  <Target Name="BuildMacMedia" Inputs="$(MacMediaSource)" Outputs="$(IntermediateOutputPath)libPhoneBoxMedia.dylib"
+          Condition="'$(MacMediaEnabled)' == 'true'">
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <Exec Command="/usr/bin/clang -dynamiclib -O2 -fobjc-arc -fobjc-exceptions -fblocks -framework Foundation $(MacPasteboardArch) -o &quot;$(IntermediateOutputPath)libPhoneBoxMedia.dylib&quot; &quot;$(MacMediaSource)&quot;" />
   </Target>
 
   <Target Name="IncludeMacPasteboard" BeforeTargets="AssignTargetPaths" DependsOnTargets="BuildMacPasteboard"
@@ -98,10 +112,39 @@
     </ItemGroup>
   </Target>
 
+  <Target Name="IncludeMacMedia" BeforeTargets="AssignTargetPaths" DependsOnTargets="BuildMacMedia"
+          Condition="'$(MacMediaEnabled)' == 'true'">
+    <ItemGroup>
+      <None Include="$(IntermediateOutputPath)libPhoneBoxMedia.dylib" Link="libPhoneBoxMedia.dylib"
+            CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="ClassifyMacPasteboardForBundle" BeforeTargets="_ComputeFilesToBundle"
           Condition="'$(PublishSingleFile)' == 'true' and $([MSBuild]::IsOSPlatform('OSX'))">
     <ItemGroup>
       <ResolvedFileToPublish Update="@(ResolvedFileToPublish->WithMetadataValue('RelativePath', 'libPhoneBoxPasteboard.dylib'))"
+                             AssetType="native" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="ClassifyMacMediaForBundle" BeforeTargets="_ComputeFilesToBundle"
+          Condition="'$(PublishSingleFile)' == 'true' and '$(MacMediaEnabled)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Update="@(ResolvedFileToPublish->WithMetadataValue('RelativePath', 'libPhoneBoxMedia.dylib'))"
+                             AssetType="native" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Microsoft.Data.Sqlite brings SQLite as a native library (e_sqlite3.dll / .dylib / .so). On macOS bundle it like the
+       pasteboard shim (the .app carries no loose code); on Windows and Linux it stays next to the agent and is packaged
+       with it: tools/make-windows-installer.ps1 allows that one file and packaging\windows\PhoneBox.iss installs it.
+       The item is modified by condition, not Update: SDK 11 applies Update to every ResolvedFileToPublish and drops
+       THIRD-PARTY-NOTICES.txt (NETSDK1236). -->
+  <Target Name="ClassifySqliteForBundle" BeforeTargets="_ComputeFilesToBundle"
+          Condition="'$(PublishSingleFile)' == 'true' and $([MSBuild]::IsOSPlatform('OSX'))">
+    <ItemGroup>
+      <ResolvedFileToPublish Condition="'%(ResolvedFileToPublish.Filename)' == 'e_sqlite3' or '%(ResolvedFileToPublish.Filename)' == 'libe_sqlite3'"
                              AssetType="native" />
     </ItemGroup>
   </Target>

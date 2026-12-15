@@ -22,7 +22,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "tr": {
     "strings": {
-      "s.r.onlyWhileNight": "Sadece süresi dolana kadar (sonra gece ekranı kapanır)"
+      "s.r.onlyWhileNight": "Yalnızca sürdüğü sürece (sonra gece ekranı kapanır)"
     },
     "catalog": {
       "show the night screen": "gece ekranını göster",
@@ -225,6 +225,15 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
     "catalog": {
       "show the night screen": "顯示夜間螢幕",
       "🌑 Away → night screen": "🌑 離開 → 夜間螢幕"
+    }
+  },
+  "fa": {
+    "strings": {
+      "s.r.onlyWhileNight": "فقط در زمان برقراری (سپس صفحه شب خاموش می‌شود)"
+    },
+    "catalog": {
+      "show the night screen": "نمایش صفحه شب",
+      "🌑 Away → night screen": "🌑 نبودن پشت میز → صفحه شب"
     }
   }
 }));

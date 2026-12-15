@@ -1,5 +1,6 @@
 // The Pet widget's mood: which face the slime pulls, from the touch and from what the computer is doing.
 // Pure functions with no DOM and no panel state, so the rules can be tested on their own (pet-mood.spec.js).
+import { RESULTS, RESULT_MS, aiActivity } from './pet-activity.js'; // what the AI is doing (hooks and last tools)
 
 export const MOODS = ['idle', 'happy', 'surprised', 'sad', 'angry', 'love', 'sleepy', 'focused', 'hot', 'headphones'];
 
@@ -8,6 +9,10 @@ export const CHEER_MS = 8000;  // how long a finished AI turn or a passing CI ke
 export const GPU_HOT_C = 80;
 export const RAM_HIGH = 90;
 export const QUOTA_HIGH = 90;
+// With sounds on, it babbles when one of these starts (not while an AI session works or something plays: those last
+// long and come and go), at most once in BABBLE_GAP_MS, and a tap bloops.
+export const BABBLE_REASONS = ['ai-waiting', 'ci-failed', 'pc-hot', 'quota-high', 'ai-done', 'ci-passed'];
+export const BABBLE_GAP_MS = 20_000;
 
 const BUSY = new Set(['busy', 'shell']);
 const CI_RANK = { FAILURE: 3, ERROR: 3, PENDING: 2, EXPECTED: 2, SUCCESS: 1 };
@@ -23,7 +28,17 @@ export function petOptions(o = {}) {
     reactQuota: o.reactQuota !== false,
     cpuHigh: num(o.cpuHigh, 85, 50, 100),
     sleepAfterMs: num(o.sleepAfter, 5, 1, 120) * 60_000,
+    sound: o.sound === true,
+    soundVolume: num(o.soundVolume, 50, 10, 100),
   };
+}
+
+/**
+ * Whether a change of reason (prev to reason) makes it babble: sounds on, a reason in BABBLE_REASONS that just started,
+ * and the last babble at least BABBLE_GAP_MS ago.
+ */
+export function babbles(prev, reason, opts, lastAt, now = Date.now()) {
+  return !!opts.sound && reason !== prev && BABBLE_REASONS.includes(reason) && now - (lastAt || 0) >= BABBLE_GAP_MS;
 }
 
 /** The worst CI state of one's own pull requests: FAILURE (also ERROR), PENDING, SUCCESS, or null without any. */
@@ -39,11 +54,12 @@ export function worstCi(prs) {
 
 /**
  * Turns what the panel knows into signals, and remembers what it needs to notice changes (a turn that ended, a CI
- * that turned green). [raw]: { sessions, approvalPending, cpu, ram, gpuTemp, prs, musicPlaying, quotaMax };
+ * that turned green). [raw]: { sessions, approvalPending, cpu, ram, gpuTemp, prs, musicPlaying, quotaMax, quotaTop,
+ * listening };
  * any of them may be missing. Returns { signals, memory }; pass memory back in on the next call.
  */
 export function readSignals(raw = {}, memory = null, now = Date.now()) {
-  const mem = memory || { sessions: null, ci: undefined, aiDoneAt: 0, ciPassedAt: 0 };
+  const mem = memory || { sessions: null, ci: undefined, aiDoneAt: 0, ciPassedAt: 0, result: null };
   const list = Array.isArray(raw.sessions) ? raw.sessions : null;
   let aiDoneAt = mem.aiDoneAt;
   const sessions = list ? {} : mem.sessions;
@@ -59,11 +75,20 @@ export function readSignals(raw = {}, memory = null, now = Date.now()) {
   const ci = raw.prs === undefined ? mem.ci : worstCi(raw.prs);
   let ciPassedAt = mem.ciPassedAt;
   if (mem.ci !== undefined && mem.ci !== null && mem.ci !== 'SUCCESS' && ci === 'SUCCESS') ciPassedAt = now;
+  // A result lasts RESULT_MS from when this screen first saw it: the agent drops it after that too, but a screen that
+  // lost its connection keeps the last session list, and the face must not stay on it.
+  let aiAct = aiActivity(list), result = null;
+  if (RESULTS.has(aiAct?.act)) {
+    const key = `${aiAct.id}|${aiAct.act}|${aiAct.mark}`;   // a new result (a new mark) starts a new moment
+    result = mem.result?.key === key ? mem.result : { key, at: now };
+    if (now - result.at >= RESULT_MS) aiAct = aiActivity(list, false);
+  }
   const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   return {
     signals: {
       aiWaiting: raw.approvalPending === true || (list || []).some((s) => s?.status === 'waiting'),
       aiBusy: (list || []).some((s) => BUSY.has(s?.status)),
+      aiAct,
       aiDoneAt,
       ciFailed: ci === 'FAILURE',
       ciPassedAt,
@@ -71,9 +96,11 @@ export function readSignals(raw = {}, memory = null, now = Date.now()) {
       ram: num(raw.ram),
       gpuTemp: num(raw.gpuTemp),
       quotaMax: num(raw.quotaMax),
+      quotaTop: raw.quotaTop || null,
+      listening: raw.listening || null,
       musicPlaying: raw.musicPlaying === true,
     },
-    memory: { sessions, ci, aiDoneAt, ciPassedAt },
+    memory: { sessions, ci, aiDoneAt, ciPassedAt, result },
   };
 }
 
@@ -88,7 +115,12 @@ export function petMood(s = {}, opts = petOptions(), now = Date.now()) {
   if (opts.reactAi && s.aiWaiting) return { mood: 'surprised', reason: 'ai-waiting' };
   if (opts.reactCi && s.ciFailed) return { mood: 'sad', reason: 'ci-failed' };
   if (opts.reactPc && ((s.gpuTemp ?? 0) >= GPU_HOT_C || (s.cpu ?? 0) >= opts.cpuHigh || (s.ram ?? 0) >= RAM_HIGH)) return { mood: 'hot', reason: 'pc-hot' };
-  if (opts.reactAi && s.aiBusy) return { mood: 'focused', reason: 'ai-busy' };
+  // headphones on while this screen plays the computer's sound (the Listen widget), with the sound reactions on
+  if (opts.reactMusic && s.listening) return { mood: 'headphones', reason: 'listening' };
+  // a test result or a failed tool for a few seconds, then what the AI is doing
+  if (opts.reactAi && s.aiAct?.act === 'tests_ok') return { mood: 'happy', reason: 'ai-tests-ok', act: s.aiAct };
+  if (opts.reactAi && (s.aiAct?.act === 'tests_fail' || s.aiAct?.act === 'error')) return { mood: 'sad', reason: 'ai-error', act: s.aiAct };
+  if (opts.reactAi && s.aiBusy) return { mood: 'focused', reason: 'ai-busy', act: s.aiAct || undefined };
   if (opts.reactQuota && (s.quotaMax ?? 0) >= QUOTA_HIGH) return { mood: 'sad', reason: 'quota-high' };
   // headphones, not dancing: what plays may be a podcast or a video as well as music
   if (opts.reactMusic && s.musicPlaying) return { mood: 'headphones', reason: 'music' };

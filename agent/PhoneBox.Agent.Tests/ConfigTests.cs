@@ -56,6 +56,14 @@ public class ConfigTests
         finally { File.Delete(path); }
     }
 
+    [Fact]
+    public void InvalidArtworkOriginDoesNotDiscardOtherSettings()
+    {
+        var config = Load("""{"mediaArtworkOrigin":false,"nvidiaSmi":false}""");
+        Assert.Null(config.MediaArtworkOrigin);
+        Assert.False(config.NvidiaSmi);
+    }
+
     [Theory]
     [InlineData("{}", 8085)]
     [InlineData("""{"libreHardwareMonitorPort": 18085}""", 18085)]
@@ -367,6 +375,79 @@ public class ConfigTests
         finally { File.Delete(path); }
     }
 
+    [Theory]
+    [InlineData("0", false)]
+    [InlineData("1", false)]
+    [InlineData("\"yes\"", false)]
+    [InlineData("null", false)]
+    [InlineData("[true]", false)]
+    [InlineData("{\"on\":true}", false)]
+    [InlineData("true", true)]
+    public void VibePhoneApprovalsIsOnOnlyForTrue(string value, bool expected)
+    {
+        var config = Load($$$"""{"vibe":{"phoneApprovals":{{{value}}},"timeoutSec":90}}""");
+        Assert.Equal(expected, config.Vibe.PhoneApprovals);
+        Assert.Equal(90, config.Vibe.TimeoutSec); // the rest of the section still loads
+    }
+
+    [Theory]
+    [InlineData("null", 90)]
+    [InlineData("\"soon\"", 90)]
+    [InlineData("{}", 90)]
+    [InlineData("[90]", 90)]
+    [InlineData("90", 90)]
+    [InlineData("120.4", 120)]
+    [InlineData("5", 10)]     // Normalize still clamps to 10–3600
+    [InlineData("9999", 3600)]
+    public void VibeTimeoutSecReadsAs90ForNonNumbers(string value, int expected)
+    {
+        var config = Load($$$"""{"vibe":{"phoneApprovals":true,"timeoutSec":{{{value}}}}}""");
+        Assert.True(config.Vibe.PhoneApprovals);
+        Assert.Equal(expected, config.Vibe.TimeoutSec);
+    }
+
+    [Theory]
+    [InlineData("""{ "rev": "-42", "normal": 300, "bold": 800 }""", "-42", 300, 800)]
+    [InlineData("""{ "rev": "7", "normal": 0, "bold": 5000 }""", "7", 1, 1000)]       // CSS weights
+    [InlineData("""{ "rev": "7", "normal": 600, "bold": 500 }""", "7", 600, 600)]     // bold is never lighter
+    [InlineData("""{ "rev": "7", "normal": 350.6 }""", "7", 351, null)]
+    [InlineData("""{ "rev": "7", "normal": "heavy", "bold": 700 }""", "7", null, 700)]
+    public void CustomFontWeightsAreKeptWithinCssWeights(string weights, string rev, int? normal, int? bold)
+    {
+        var config = Load($$"""{ "display": { "customFontWeights": {{weights}}, "idleReturnSec": 30 } }""");
+        var w = config.Display.CustomFontWeights!;
+        Assert.Equal(rev, w.Rev);
+        Assert.Equal(normal, w.Normal);
+        Assert.Equal(bold, w.Bold);
+        Assert.Equal(30, config.Display.IdleReturnSec);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("\"bold\"")]
+    [InlineData("[400, 700]")]
+    [InlineData("""{ "normal": 300, "bold": 800 }""")]                  // for no font
+    [InlineData("""{ "rev": 7, "normal": 300 }""")]                     // a revision is text
+    [InlineData("""{ "rev": "not a revision", "normal": 300 }""")]
+    [InlineData("""{ "rev": "7" }""")]                                  // nothing chosen
+    public void UnusableCustomFontWeightsAreDroppedAndTheRestOfTheFileLoads(string weights)
+    {
+        var config = Load($$"""{ "display": { "customFontWeights": {{weights}}, "idleReturnSec": 30 } }""");
+        Assert.Null(config.Display.CustomFontWeights);
+        Assert.Equal(30, config.Display.IdleReturnSec);
+        Assert.Null(Load("{}").Display.CustomFontWeights);
+    }
+
+    [Fact]
+    public void CustomFontWeightsAreReadWhateverTheCaseOfTheirKeys()
+    {
+        var w = Load("""{ "display": { "customFontWeights": { "Rev": "7", "NORMAL": 500, "Bold": 800, "bold": 850 } } }""").Display.CustomFontWeights;
+        Assert.NotNull(w);
+        Assert.Equal("7", w!.Rev);
+        Assert.Equal(500, w.Normal);
+        Assert.Equal(850, w.Bold); // the last of repeated keys
+    }
+
     [Fact]
     public void DisplayApprovalSoundIsOffUntilTurnedOn()
     {
@@ -457,6 +538,21 @@ public class ConfigTests
         finally { File.Delete(path); }
     }
 
+    [Theory]
+    [InlineData("{}", "default", "default")]
+    [InlineData("""{"display":{"finishVibrationPattern":"single","finishVibrationStrength":"soft"}}""", "single", "soft")]
+    [InlineData("""{"display":{"finishVibrationPattern":"long","finishVibrationStrength":"strong"}}""", "long", "strong")]
+    [InlineData("""{"display":{"finishVibrationPattern":"unknown","finishVibrationStrength":"medium"}}""", "default", "medium")]
+    [InlineData("""{"display":{"finishVibrationPattern":{},"finishVibrationStrength":35,"vibrate":false}}""", "default", "default")]
+    public void FinishVibrationUsesKnownOptionsOrDefaults(string json, string pattern, string strength)
+    {
+        var display = Load(json).Display;
+        Assert.Equal(pattern, display.FinishVibrationPattern);
+        Assert.Equal(strength, display.FinishVibrationStrength);
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json));
+        Assert.Equal(display.Vibrate, JsonSerializer.Deserialize<AgentConfig>(stream, ConfigStore.ReadOpts)!.Display.Vibrate);
+    }
+
     // #1164: how long the finished-session message stays; 0 keeps it until it is tapped
     [Theory]
     [InlineData("10", 10)]
@@ -476,6 +572,16 @@ public class ConfigTests
     {
         Assert.Equal(3, Load("{}").Display.FinishToastSec);
         Assert.Equal(expected, Load($$"""{ "display": { "finishToastSec": {{value}} } }""").Display.FinishToastSec);
+    }
+
+    // #1379: high-risk second tap stays on by default and reaches the phone through ToPublic
+    [Fact]
+    public void ConfirmHighRiskSecondTapDefaultsOnAndIsPublic()
+    {
+        Assert.True(Load("{}").Display.ConfirmHighRiskSecondTap);
+        Assert.False(Load("""{ "display": { "confirmHighRiskSecondTap": false } }""").Display.ConfirmHighRiskSecondTap);
+        var display = JsonSerializer.SerializeToElement(Load("{}").ToPublic(), ConfigStore.WriteOpts).GetProperty("display");
+        Assert.True(display.GetProperty("confirmHighRiskSecondTap").GetBoolean());
     }
 
     [Fact]
@@ -871,6 +977,91 @@ public class ConfigTests
         Assert.Equal(expected, display.GetProperty("standby").GetString());
         Assert.Equal("power", c.Display.Standby); // the saved value is unchanged
     }
+
+    [Fact]
+    public void ComputerNotificationsDefaultsAreOffAndEmpty()
+    {
+        var config = Load("{}");
+        Assert.False(config.ComputerNotifications.Enabled);
+        Assert.Empty(config.ComputerNotifications.Apps);
+        Assert.False(config.ComputerNotifications.TitleOnly);
+    }
+
+    [Fact]
+    public void ComputerNotificationsNullSectionIsCreatedWithDefaults()
+    {
+        var config = Load("""{"computerNotifications": null}""");
+        Assert.False(config.ComputerNotifications.Enabled);
+        Assert.Empty(config.ComputerNotifications.Apps);
+        Assert.False(config.ComputerNotifications.TitleOnly);
+    }
+
+    [Fact]
+    public void ComputerNotificationsAppsAreNormalized()
+    {
+        var config = Load("""{"computerNotifications": {"apps": ["  App1  ", "app1", "APP2 with extra", "  ", null, ""]}}""");
+        var apps = config.ComputerNotifications.Apps;
+        Assert.Equal(2, apps.Count);
+        Assert.Equal("App1", apps[0]);
+        Assert.Equal("APP2 with extra", apps[1]);
+    }
+
+    [Fact]
+    public void ComputerNotificationsAppsLongerThan100CharsAreDropped()
+    {
+        // shortening one would allow a different app than the one named, so it is dropped instead
+        var json = "{\"computerNotifications\": {\"apps\": [\"" + new string('A', 100) + "B\", \"" + new string('C', 100) + "\"]}}";
+        var config = Load(json);
+        Assert.Equal([new string('C', 100)], config.ComputerNotifications.Apps);
+    }
+
+    [Fact]
+    public void ComputerNotificationsNullAppsReadAsEmpty()
+    {
+        var config = Load("""{"computerNotifications": {"enabled": true, "apps": null}}""");
+        Assert.NotNull(config.ComputerNotifications.Apps);
+        Assert.Empty(config.ComputerNotifications.Apps);
+    }
+
+    [Theory]
+    [InlineData("""{"computerNotifications": {"enabled": false, "titleOnly": null}}""")]
+    [InlineData("""{"computerNotifications": {"enabled": "yes", "titleOnly": 1}}""")]
+    [InlineData("""{"computerNotifications": {"enabled": null, "titleOnly": "true"}}""")]
+    public void ComputerNotificationsMalformedSwitchesReadAsOff(string json)
+    {
+        // a bad value must not make the whole file unreadable (which would keep an earlier, enabled configuration)
+        var config = Load(json);
+        Assert.False(config.ComputerNotifications.Enabled);
+        Assert.False(config.ComputerNotifications.TitleOnly);
+    }
+
+    [Fact]
+    public void ComputerNotificationsAppsAreDeduplicatedCaseInsensitively()
+    {
+        var config = Load("{\"computerNotifications\": {\"apps\": [\"Firefox\", \"firefox\", \"FIREFOX\", \"chrome\"]}}");
+        var apps = config.ComputerNotifications.Apps;
+        Assert.Equal(2, apps.Count);
+        Assert.Equal("Firefox", apps[0]);
+        Assert.Equal("chrome", apps[1]);
+    }
+
+    [Fact]
+    public void ComputerNotificationsAppsAreCappedAt200Entries()
+    {
+        var apps = Enumerable.Range(0, 250).Select(i => "app" + i).ToList();
+        var appsJson = string.Join(",", apps.Select(a => $"\"{a}\""));
+        var json = "{\"computerNotifications\": {\"apps\": [" + appsJson + "]}}";
+        var config = Load(json);
+        Assert.Equal(200, config.ComputerNotifications.Apps.Count);
+    }
+
+    [Fact]
+    public void ComputerNotificationsSectionAbsentFromPublicConfig()
+    {
+        var config = Load("""{"computerNotifications": {"enabled": true, "apps": ["test"], "titleOnly": true}}""");
+        var publicConfig = JsonSerializer.SerializeToElement(config.ToPublic(), ConfigStore.WriteOpts);
+        Assert.False(publicConfig.TryGetProperty("computerNotifications", out _));
+    }
 }
 
 public class LanTests
@@ -913,10 +1104,16 @@ public class LanTests
     [InlineData("/api/settings/shortcut-icon", false)]
     [InlineData("/api/claude/hook", false)]
     [InlineData("/api/codex/hook", false)]
+    [InlineData("/api/hooks/copilot/permission", true)]
+    [InlineData("/api/hooks/copilot/permission/0a1b", true)]
+    [InlineData("/api/hooks/copilot/permission/history", false)]
     [InlineData("/api/obs-test", false)]
     [InlineData("/api/ha/test", false)]
     [InlineData("/api/phones", false)]
     [InlineData("/api/rules/test", false)]
+    [InlineData("/api/computer-time", true)]
+    [InlineData("/api/computer-time/apps", false)]
+    [InlineData("/api/computer-time/clear", false)]
     [InlineData("/panel/main.js", false)]
     [InlineData("/", false)]
     public void OnlyThePhoneApiIsReachableOverWifi(string path, bool allowed) => Assert.Equal(allowed, Lan.AllowedOverLan(new PathString(path)));
@@ -926,6 +1123,13 @@ public class LanTests
     [InlineData("/api/notify", true)]
     [InlineData("/api/goto/2", true)]
     [InlineData("/api/refresh", true)]
+    [InlineData("/api/hooks/copilot/permission", true)]
+    [InlineData("/api/hooks/copilot/permission/0a1b", true)]
+    [InlineData("/api/hooks/copilot/permission/history", false)]
+    [InlineData("/api/hooks/copilot/permission/History", false)]
+    [InlineData("/api/hooks/copilot/permission/a/b", false)]
+    [InlineData("/api/hooks/claude/permission", false)]
+    [InlineData("/api/approvals/abc", false)]
     [InlineData("/api/state", false)]
     [InlineData("/api/run/x", false)]
     public void TheWebhookKeyOpensOnlyWebhooks(string path, bool webhook) => Assert.Equal(webhook, Lan.IsWebhook(new PathString(path)));
@@ -1107,6 +1311,27 @@ public class ConfigConcurrencyTests
         finally { File.Delete(path); File.Delete(path + ".bak"); }
     }
 
+    [Theory]
+    [InlineData("{}", "bytes")]
+    [InlineData("""{"networkSpeedUnit":"bits"}""", "bits")]
+    [InlineData("""{"networkSpeedUnit":"bytes"}""", "bytes")]
+    [InlineData("""{"networkSpeedUnit":"unknown"}""", "bytes")]
+    [InlineData("""{"networkSpeedUnit":true}""", "bytes")]
+    [InlineData("""{"networkSpeedUnit":null}""", "bytes")]
+    public void NetworkSpeedUnitSurvivesSaveAndReachesThePanel(string display, string expected)
+    {
+        var (store, path) = NewStore();
+        try
+        {
+            Assert.Null(store.Save("{\"display\":" + display + "}"));
+            var saved = new ConfigStore(path).Get();
+            Assert.Equal(expected, saved.Display.NetworkSpeedUnit);
+            var publicConfig = JsonSerializer.SerializeToElement(saved.ToPublic(), ConfigStore.WriteOpts);
+            Assert.Equal(expected, publicConfig.GetProperty("display").GetProperty("networkSpeedUnit").GetString());
+        }
+        finally { File.Delete(path); File.Delete(path + ".bak"); }
+    }
+
     [Fact]
     public void DisplayLanguageDefaultsAndExposesToPublic()
     {
@@ -1132,6 +1357,7 @@ public class ConfigConcurrencyTests
     [InlineData("\"pt-br\"", "pt-BR")] // any case still normalizes to the canonical pt-BR, not a lowercase copy
     [InlineData("\"zh-hant\"", "zh-Hant")]
     [InlineData("\"AR\"", "ar")]
+    [InlineData("\"FA\"", "fa")]
     [InlineData("\"xx\"", "auto")]     // a language PhoneBox does not have
     [InlineData("null", "auto")]
     [InlineData("\"\"", "auto")]
@@ -1236,6 +1462,43 @@ public class ControlsSideConfigTests
     }
 }
 
+public class PixelShiftDistanceConfigTests
+{
+    [Theory]
+    [InlineData("{}", 2)]
+    [InlineData("""{"display":{"pixelShiftDistance":2}}""", 2)]
+    [InlineData("""{"display":{"pixelShiftDistance":4}}""", 4)]
+    [InlineData("""{"display":{"pixelShiftDistance":8}}""", 8)]
+    [InlineData("""{"display":{"pixelShiftDistance":9,"pixelShift":true}}""", 2)]
+    [InlineData("""{"display":{"pixelShiftDistance":4.5,"pixelShift":true}}""", 2)]
+    [InlineData("""{"display":{"pixelShiftDistance":"8","pixelShift":true}}""", 2)]
+    [InlineData("""{"display":{"pixelShiftDistance":{"pixels":8},"pixelShift":true}}""", 2)]
+    [InlineData("""{"display":{"pixelShiftDistance":[8],"pixelShift":true}}""", 2)]
+    [InlineData("""{"display":{"pixelShiftDistance":null,"pixelShift":true}}""", 2)]
+    public void OnlySupportedDistancesAreSaved(string inputJson, int distance)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"phonebox-pixel-shift-{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(path, "{}");
+            var store = new ConfigStore(path);
+            Assert.Null(store.Save(inputJson));
+            var display = new ConfigStore(path).Get().Display;
+            Assert.Equal(distance, display.PixelShiftDistance);
+            Assert.Equal(inputJson.Contains("\"pixelShift\":true"), display.PixelShift);
+            Assert.Equal(distance, display.ForPhone(true, new PhoneConfig { PixelShift = true }).PixelShiftDistance);
+            using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(inputJson));
+            var streamedDisplay = JsonSerializer.Deserialize<AgentConfig>(stream, ConfigStore.ReadOpts)!.Display;
+            Assert.Equal(distance, streamedDisplay.PixelShiftDistance);
+            Assert.Equal(display.PixelShift, streamedDisplay.PixelShift);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+}
+
 public class PageBarConfigTests
 {
     [Theory]
@@ -1287,6 +1550,9 @@ public class DisplayThemeConfigTests
     [InlineData("""{"display":{"theme":"graphite"}}""", "graphite")]
     [InlineData("""{"display":{"theme":"instrument"}}""", "instrument")]
     [InlineData("""{"display":{"theme":"terminal"}}""", "terminal")]
+    [InlineData("""{"display":{"theme":"neumorphism"}}""", "neumorphism")]
+    [InlineData("""{"display":{"theme":"depth"}}""", "depth")]
+    [InlineData("""{"display":{"theme":"system"}}""", "system")]
     [InlineData("""{"display":{"theme":"unknown"}}""", "default")]
     public void NormalizesThemeOnSave(string input, string expected) =>
         Assert.Equal(expected, SavedDisplay(input).Theme);

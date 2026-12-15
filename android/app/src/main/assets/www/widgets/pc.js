@@ -1,13 +1,21 @@
-import { $, API, D, curPage, pages, PANEL_HEADERS, PREVIEW, LOCALE, Q_STYLE, agentClock, ago, api, bridge, cfg, cfgVersion, configMark, configReadSince, localWriteStored, loadConfig, noteFrameTouch, color, cssVar, rulesPaused, toggleRulesPause, fillIcon, fmtDur, fmtHM, fmtMem, fmtReset, gotoPageRef, gpuMem, gpusOf, h, en, haptic, icon, openSheet, paceInfo, pad, pairedPcs, quotaProviders, r1, shortDur, shortGpu, store, switchPc, t, tick, toast, transport, emo, labelled, rich, tp, tpv, quotaText } from '../main.js';
+import { $, API, BROWSER, D, curPage, pages, PANEL_HEADERS, PREVIEW, LOCALE, Q_STYLE, agentClock, ago, api, bridge, cfg, cfgVersion, configMark, configReadSince, localWriteStored, loadConfig, noteFrameTouch, frameSwipe, color, cssVar, rulesPaused, toggleRulesPause, fillIcon, fmtDur, fmtHM, fmtMem, fmtReset, gotoPageRef, gpuMem, gpusOf, h, en, haptic, icon, openSheet, paceInfo, pad, pairedPcs, quotaProviders, r1, shortDur, shortGpu, store, switchPc, t, tick, toast, transport, emo, labelled, rich, tp, tpv, quotaText } from '../main.js';
 import { W } from '../registry.js';
 import { canKillAnywhere, dialEl, every } from './helpers.js';
+import { sameOriginFrame } from '../browser.js';
 
 // ---------------------------------------------------------------- phone & PC
 // Your own HTML / CSS / JavaScript in a sandboxed iframe (no access to the panel, the agent or the phone). It gets
 // the panel's data through window.phonebox: phonebox.on('state' | 'push' | 'weather' | 'work' | 'quotas', fn),
 // phonebox.data, and may ask for phonebox.run(shortcutId), phonebox.run(shortcutId, number) (for a key whose settings
 // give a value range, #677) or phonebox.goto(page). A touch inside the frame tells the panel, at most once a second, so
-// the idle return counts it (#1015); the panel's own touch listeners never see it.
+// the idle return counts it (#1015); the panel's own touch listeners never see it. For the same reason a sideways swipe
+// inside the frame never reaches the pager, so the prelude tells the panel of a quick one, which turns the page as a
+// swipe on the pager would when the widget's "A sideways swipe turns the page" is on (off by default, #1418, so a page
+// whose own sideways gestures don't say so keeps them): not one that starts on something that keeps sideways moves for
+// itself (touch-action, as for the pager, #487, a form control or editable text, or a box that scrolls sideways), and
+// not one whose touchstart, touchmove or touchend the page cancelled (preventDefault): that is read once the event has
+// reached all of the page's own listeners, those it adds to window after the prelude's included. The swipe is measured
+// on the screen: the frame's own coordinates move with it when the swipe drags the pager along.
 // A dragged slider calls run(id, value) for every move. The prelude sends one value per key at most every VALUE_GAP ms,
 // always the newest, and the last one when the moves stop, so the key ends where the slider did. The agent itself
 // refuses more than 4 values a second for one key (429). The pace runs on performance.now(), so a change of the wall
@@ -23,10 +31,20 @@ run:function(id,v){id=String(id);if(v===undefined||v===null)return post({phonebo
 var now=performance.now(),q=vals[id]||(vals[id]={at:-1e9});q.v=v;q.asked=last=Math.max(performance.timeOrigin+now,last+0.001);if(q.timer)return;var wait=q.at+${VALUE_GAP}-now;
 if(wait<=0){q.at=now;return post({phonebox:'run',id:id,value:v,asked:q.asked})}
 q.timer=setTimeout(function(){q.timer=0;q.at=performance.now();post({phonebox:'run',id:id,value:q.v,asked:q.asked})},wait)},
-goto:function(p){parent.postMessage({phonebox:'goto',page:p},'*')}};
+goto:function(p){parent.postMessage({phonebox:'goto',page:p},'*')},
+attention:function(on){asking=on===true;post({phonebox:'attention',on:asking})}};var asking=false;
 var touched=-1e9,touch=function(){var now=performance.now();if(now-touched<1000)return;touched=now;post({phonebox:'touch'})};
 addEventListener('pointerdown',touch,{capture:true,passive:true});addEventListener('touchstart',touch,{capture:true,passive:true});
-addEventListener('pagehide',function(){for(var id in vals){var q=vals[id];if(q.timer){clearTimeout(q.timer);q.timer=0;post({phonebox:'run',id:id,value:q.v,asked:q.asked})}}});
+var sw=null,keeps=function(n){for(;n&&n.nodeType===1;n=n.parentElement){if(n.matches('input,textarea,select,[contenteditable]'))return true;var cs=getComputedStyle(n),ta=cs.touchAction;
+if(ta!=='auto'&&ta!=='manipulation'&&!/pan-(x|left|right)/.test(ta))return true;if(/auto|scroll/.test(cs.overflowX)&&n.scrollWidth>n.clientWidth)return true}return false},
+after=function(e,f){setTimeout(function(){f(e.defaultPrevented)},0)};
+addEventListener('touchstart',function(e){var s=sw=e.touches.length===1&&!keeps(e.target)?{x:e.touches[0].screenX,y:e.touches[0].screenY,t:Date.now()}:null;
+after(e,function(no){if(no&&s)s.no=1})},{capture:true,passive:true});
+addEventListener('touchmove',function(e){var s=sw;if(e.touches.length!==1)sw=null;after(e,function(no){if(no&&s)s.no=1})},{capture:true,passive:true});
+addEventListener('touchcancel',function(){sw=null},{capture:true,passive:true});
+addEventListener('touchend',function(e){var s=sw,t=Date.now();sw=null;if(!s||e.changedTouches.length!==1)return;var dx=e.changedTouches[0].screenX-s.x,dy=e.changedTouches[0].screenY-s.y;
+after(e,function(no){if(!no&&!s.no&&t-s.t<700&&Math.abs(dx)>=40&&Math.abs(dx)>Math.abs(dy)*1.3)post({phonebox:'swipe',dir:dx<0?1:-1})})},{capture:true,passive:true});
+addEventListener('pagehide',function(){if(asking){asking=false;post({phonebox:'attention',on:false})}for(var id in vals){var q=vals[id];if(q.timer){clearTimeout(q.timer);q.timer=0;post({phonebox:'run',id:id,value:q.v,asked:q.asked})}}});
 addEventListener('message',function(e){var m=e.data;if(!m||m.phonebox!=='data')return;data[m.kind]=m.value;(subs[m.kind]||[]).forEach(function(f){try{f(m.value)}catch(err){console.error(err)}})});})();<\/script>`;
 export const HTML_KINDS = ['state', 'push', 'weather', 'work', 'quotas'];
 
@@ -43,6 +61,12 @@ export const webPagesAllowed = !(androidVersion < 7);
 function webFrame(box, url) {
   if (!webPagesAllowed) {
     box.append(h('div', 'empty', tp('A web page needs Android 7 or later')));
+    return null;
+  }
+  // In a browser panel (#41) a page on the panel's own address would load with the panel's session cookie and could
+  // read and drive the panel: it is not shown. In the apps the panel has an address of its own, so this never matches.
+  if (BROWSER && sameOriginFrame(url)) {
+    box.append(h('div', 'empty', t('bp.frame')));
     return null;
   }
   const frame = h('iframe', 'html-frame');
@@ -94,7 +118,7 @@ function pumpValue(id, st) {
 
 W.html = {
   needs: HTML_KINDS,
-  create(box, { o, page }) {
+  create(box, { o, page, attention }) {
     if (o.transparent) box.classList.add('bare-html');
     const url = httpUrl(o.url);
     if (url) {
@@ -121,8 +145,13 @@ W.html = {
         else if (typeof m.value === 'number' && Number.isFinite(m.value)) runValue(m.id, m.value, m.asked);
       }
       if (m.phonebox === 'goto') gotoPageRef(m.page);
+      // in a Smart Stack: show this card while its page asks (#1491); anywhere else the call does nothing
+      if (m.phonebox === 'attention' && !gone) attention?.(m.on === true);
       // a touch inside the frame (#1015), at most one a second: only while this widget's page is the one on screen
       if (m.phonebox === 'touch' && pages[curPage] === page) noteFrameTouch();
+      // a sideways swipe inside the frame, which the pager never sees: only with the widget's option on, and only from the
+      // page on screen
+      if (m.phonebox === 'swipe' && o.swipe === true && (m.dir === 1 || m.dir === -1) && pages[curPage] === page) frameSwipe(m.dir);
     };
     window.addEventListener('message', onMsg);
     return {
@@ -250,6 +279,8 @@ W.batteries = {
       lastKey = key;
       if (!data && !devices.length) { list.replaceChildren(h('div', 'empty', t('w.loading'))); return; }
       if (!devices.length) { list.replaceChildren(h('div', 'empty', tp('No wireless devices report a battery level'))); return; }
+      // Keep the bars aligned and reserve room for a bolt only while a displayed device is charging.
+      list.classList.toggle('has-charging', devices.some(d => d.charging));
       list.replaceChildren(...devices.map((d) => {
         const col = d.level <= low ? '#ef4444' : d.level <= low * 2 ? '#f59e0b' : '#22c55e';
         const row = h('div', 'bt-row' + (d.level <= low ? ' low' : ''),
@@ -370,6 +401,8 @@ const dcShareAct = async (action, pid) => {
   } catch (_) { toast(t('panel.pcNoAnswer'), 'err'); } finally { clearTimeout(timer); }
 };
 const dcLive = () => h('span', 'dcf-badge', t('w.discord.live'));
+// what the agent's soundboard codes mean (PlaySoundAsync); 'refused' shows Discord's own words instead
+const DC_SOUND_ERRORS = { off: 'w.discord.soundsControl', noCall: 'w.discord.soundsJoin', unknown: 'w.discord.failed', notConnected: 'panel.connecting' };
 const dcVisible = (box, page) => box.isConnected && !document.hidden && pages[curPage] === page && !box.closest('.stack-item:not(.active)');
 // Tells the agent which servers' voice channels a widget shows (ids it listed), so it reads who is in them too
 // (DiscordMonitor.Watch). Called only while the widget is on screen: sent on a change and renewed every 10 s, well
@@ -404,6 +437,7 @@ const dcFocus = {
     let sel = null, picking = false, seenChannel = null, lastView = '';
     let tab = 'chan', share = null, shareBusy = null, shareWaiting = 0, shareNext = 0;
     let chat = null, chatPick = false, pickGuild = null, chatAsked = 0, chatWaiting = 0, chatNext = 0;
+    let sounds = null, soundBusy = null, soundsAsked = 0, soundsWaiting = 0, soundsNext = 0, soundsFor;
     const watch = dcWatcher();
     const load = async () => { try { data = await api('/discord'); } catch (_) {} };
     const act = async (action, channel) => {
@@ -438,10 +472,21 @@ const dcFocus = {
         if (n === chatAsked) chat = { ...c, forGuild };
       } catch (_) {} finally { chatWaiting--; }
     };
+    // The soundboard: only asked for while its tab is on screen (the agent reads Discord only while you are in a voice
+    // channel, and keeps the list a little while)
+    const loadSounds = async () => {
+      const n = ++soundsAsked;
+      soundsWaiting++;
+      try {
+        const r = await api('/discord/sounds', undefined, 8000);
+        if (n === soundsAsked && tab === 'sounds') sounds = r;
+      } catch (_) {} finally { soundsWaiting--; }
+    };
     const openTab = (to) => {
       // leaving the share view: the shared app's name and the window list are not kept around
       if (tab === 'share' && to !== 'share' && share) share = { ...share, name: null, apps: null };
       tab = to; picking = false; chatPick = false; pickGuild = null;
+      if (to === 'sounds') { sounds = null; soundsNext = Date.now() + 10000; soundsFor = data?.snapshot?.channelId || null; loadSounds().then(() => render(true)); }
       if (to === 'chat') { chat = null; loadChat().then(() => render(true)); }
       if (to === 'share') loadShare(true).then(() => render(true));
       render(true);
@@ -471,6 +516,24 @@ const dcFocus = {
       return d.toDateString() === now.toDateString() ? time : d.toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' }) + ' ' + time;
     };
     const note = (text) => h('div', 'dcf-note', text);
+    // One sound at a time; Discord's own refusal (its cooldown, Nitro for another server's sound) is shown as it says it
+    const playSound = async (snd) => {
+      if (soundBusy) return;
+      haptic();
+      soundBusy = snd.id + ':' + (snd.guildId || ''); render(true);
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 8000);
+      try {
+        const r = await fetch(`${API}/discord/sound?id=${encodeURIComponent(snd.id)}` + (snd.guildId ? '&guild=' + encodeURIComponent(snd.guildId) : ''),
+          { method: 'POST', cache: 'no-store', headers: PANEL_HEADERS, signal: ctl.signal });
+        if (!r.ok) {
+          const { code, error } = await r.json().catch(() => ({}));
+          toast(code === 'refused' && error ? error : t(DC_SOUND_ERRORS[code] || 'w.discord.failed'), 'err');
+          if (code === 'unknown' || code === 'noCall') await loadSounds();
+        }
+      } catch (_) { toast(t('panel.pcNoAnswer'), 'err'); } finally { clearTimeout(timer); }
+      soundBusy = null; render(true);
+    };
     const visible = () => dcVisible(box, page);
     // Who is speaking changes several times a second: that only moves the ring on the chips already drawn.
     const rings = new Map();
@@ -559,6 +622,30 @@ const dcFocus = {
       return out;
     };
 
+    const soundsPanel = (servers, sname) => {
+      const c = sounds;
+      if (!c) return [note(t('w.loading'))];
+      if (!c.ready) return [note(c.code === 'noCall' ? t('w.discord.soundsJoin') : c.code === 'unavailable' ? t('w.discord.soundsUnavailable') + (c.error ? ': ' + c.error : '')
+        : c.code === 'off' ? t('w.discord.turnOn') : c.error || t('panel.connecting'))];
+      if (!c.sounds?.length) return [note(t('w.discord.soundsNone'))];
+      // Discord's own sounds first, then each server's, the server you are in before the others
+      const here = data.snapshot?.channelId ? data.snapshot.channels.find((x) => x.id === data.snapshot.channelId)?.guildId : null;
+      const groups = new Map();
+      for (const snd of c.sounds) { const g = snd.guildId || ''; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(snd); }
+      const order = [...groups.keys()].sort((a, b) => (a !== '') - (b !== '') || (b === here) - (a === here));
+      const out = c.control ? [] : [note(t('w.discord.soundsControl'))];
+      for (const g of order) {
+        out.push(h('div', 'dcf-cap', g ? (servers.has(g) ? sname(g) : t('w.discord.otherServer')) : 'Discord'));
+        out.push(h('div', 'dcf-grid dcf-sounds', ...groups.get(g).map((snd) => {
+          const key = snd.id + ':' + (snd.guildId || '');
+          const b = h('button', 'dcf-snd' + (soundBusy === key ? ' busy' : ''), h('span', 'dcf-sndi', snd.emoji ? emo(snd.emoji) : icon('volume-2')), h('span', null, snd.name));
+          if (c.control && !soundBusy) b.addEventListener('click', () => playSound(snd)); else b.disabled = true;
+          return b;
+        })));
+      }
+      return out;
+    };
+
     const renderFocus = (s, ctl) => {
       const joinControl = data.joinControl ?? ctl;
       // screen share switched off (or the Discord widget's Control): nothing of it is kept, the shared app's name included
@@ -637,7 +724,10 @@ const dcFocus = {
       if (!showChannels) picking = false;
       const left = h('div', 'dcf-left', showChannels ? h('div', 'dcf-top', switcher, ...recents) : null, mid,
         h('div', 'dcf-calls' + (calls.length > 3 ? ' many' : ''), ...calls));
-      const tabs = hasShare || hasChat ? h('div', 'dcf-tabs', ...[['chan', 'w.discord.channelsTab'], hasChat && ['chat', 'w.discord.chat'], hasShare && ['share', 'w.discord.share']]
+      // the soundboard plays in the voice channel you are in: its tab shows while you are in one
+      const hasSounds = !!s.channelId;
+      if (tab === 'sounds' && !hasSounds) tab = 'chan';
+      const tabs = hasShare || hasChat || hasSounds ? h('div', 'dcf-tabs', ...[['chan', 'w.discord.channelsTab'], hasSounds && ['sounds', 'w.discord.soundsTab'], hasChat && ['chat', 'w.discord.chat'], hasShare && ['share', 'w.discord.share']]
         .filter(Boolean).map(([k, key]) => {
           const b = h('button', 'dcf-tab' + (tab === k ? ' on' : ''), t(key),
             (k === 'chat' && data.chatUnread && tab !== 'chat') || (k === 'share' && live) ? h('span', 'dcf-dot') : null);
@@ -647,6 +737,7 @@ const dcFocus = {
       let right;
       if (tab === 'chat') right = h('div', 'dcf-right chat', tabs, ...chatPanel());
       else if (tab === 'share') right = h('div', 'dcf-right', tabs, ...sharePanel());
+      else if (tab === 'sounds') right = h('div', 'dcf-right', tabs, ...soundsPanel(servers, sname));
       else if (picking) {
         right = h('div', 'dcf-right', tabs, h('div', 'dcf-cap', t('w.discord.servers')), h('div', 'dcf-grid', ...[...servers.keys()].map((g) => {
           const b = h('button', 'dcf-srv' + (g === sel ? ' cur' : ''), gico(g), h('span', null, sname(g)));
@@ -687,7 +778,7 @@ const dcFocus = {
     const render = (force = false) => {
       const s0 = data?.snapshot;
       const quiet = s0?.members ? { ...data, snapshot: { ...s0, members: s0.members.map(({ speaking, ...m }) => m) } } : data;
-      const key = JSON.stringify([quiet, busy, box.clientHeight, box.clientWidth, sel, picking, tab, share, shareBusy, tab === 'chat' ? chat : null, chatPick, pickGuild]);
+      const key = JSON.stringify([quiet, busy, box.clientHeight, box.clientWidth, sel, picking, tab, share, shareBusy, tab === 'chat' ? chat : null, chatPick, pickGuild, tab === 'sounds' ? sounds : null, soundBusy]);
       if (!force && key === lastKey) { ring(); return; }
       lastKey = key;
       rings.clear();
@@ -721,9 +812,19 @@ const dcFocus = {
       chatNext = Date.now() + 2000;
       loadChat().then(() => render());
     };
+    // the sounds every 10 s while their tab is on screen (the agent keeps Discord's list for 30 s), and at once when the
+    // channel you are in changes; off the tab nothing is asked and the list is dropped
+    const pollSounds = () => {
+      if (tab !== 'sounds') { sounds = null; return; }
+      if (soundsWaiting || soundBusy || !visible()) return;
+      const channel = data?.snapshot?.channelId || null;
+      if (channel === soundsFor && Date.now() < soundsNext) return;
+      soundsFor = channel; soundsNext = Date.now() + 10000;
+      loadSounds().then(() => render());
+    };
     // 'fast' (every 250 ms) drives the asking; 'tick' (every second) also redraws when the widget's size changes
     return { update: (kind) => {
-      poll(); pollShare(); pollChat();
+      poll(); pollShare(); pollChat(); pollSounds();
       if (kind !== 'fast') render();
       if (!data?.snapshot?.connected) return;
       // the chosen server's voice channels are on screen: the agent reads who is in them too
@@ -764,6 +865,31 @@ const dcTake = (page, shown) => {
 W['discord-bar'] = {
   needs: ['tick', 'fast'],
   create(box, { o, page, reflow }) {
+    const renderBackground = () => {
+      const mode = o.backgroundMode;
+      if (mode === 'custom' || mode === 'theme') box.dataset.discordBarBackground = mode;
+      else delete box.dataset.discordBarBackground;
+      if (mode === 'custom') {
+        const colour = typeof o.backgroundColor === 'string' && /^#[0-9a-f]{6}$/i.test(o.backgroundColor)
+          ? o.backgroundColor : '#20232b';
+        const parts = colour.slice(1).match(/../g).map(hex => parseInt(hex, 16));
+        box.style.setProperty('--discord-bar-bg-rgb', parts.join(', '));
+        // the text follows the colour, not the theme: dark on a light colour, light on a dark one (relative luminance)
+        // Only where the colour is what is behind the text: a borderless tile drops it, and at a low Widget fill the page
+        // shows through, so the theme's own text colour stays there.
+        const fill = parseFloat(getComputedStyle(box).getPropertyValue('--tile-fill'));
+        if (box.dataset.widgetSurface === 'borderless' || (fill >= 0 && fill < 0.5)) delete box.dataset.discordBarInk;
+        else {
+          const lin = parts.map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); });
+          box.dataset.discordBarInk = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2] > 0.179 ? 'dark' : 'light';
+        }
+      } else {
+        box.style.removeProperty('--discord-bar-bg-rgb');
+        delete box.dataset.discordBarInk;
+      }
+    };
+    renderBackground();
+    const callButtons = o.callButtons === true;
     let data = null, lastKey = '', busy = null;
     let share = null, shareBusy = false, shareWaiting = false, shareNext = 0;
     const rings = new Map();
@@ -793,7 +919,26 @@ W['discord-bar'] = {
     // Start hidden where it may hide, so the widgets around it don't jump when the first answer says you are not in a
     // channel; the page gives its rows away once every widget is in place.
     if (canHide) { box.hidden = true; queueMicrotask(() => { if (!destroyed) reflow(); }); }
+    const renderCallButtons = (s, ctl, force) => {
+      const key = JSON.stringify([s.channelId, s.channelName, !!s.muted, !!s.deafened, !!ctl, busy]);
+      if (!force && key === lastKey) return;
+      lastKey = key;
+      const callBtn = (kind) => {
+        const { on, ic, label } = dcCall(kind, s);
+        const b = h('button', `dcb-btn ${kind}` + (on ? ' on' : '') + (busy === kind ? ' busy' : ''), icon(ic), h('span', 'dcb-l', label));
+        b.setAttribute('aria-label', t(kind === 'mute' ? 'w.discord.mic' : 'w.discord.sound'));
+        b.setAttribute('aria-pressed', String(on));
+        b.title = label;
+        if (ctl && !busy) b.addEventListener('click', () => act(kind)); else b.disabled = true;
+        return b;
+      };
+      const controls = h('div', 'dcb-call-buttons', callBtn('mute'), callBtn('deafen'));
+      controls.setAttribute('role', 'group');
+      controls.setAttribute('aria-label', s.channelName || t('w.discord.mic') + ' / ' + t('w.discord.sound'));
+      box.replaceChildren(controls);
+    };
     const render = (force = false) => {
+      renderBackground();
       const s = data?.snapshot;
       if (!s?.channelId || !data.enabled || !s.connected) {
         if (canHide) {
@@ -810,25 +955,26 @@ W['discord-bar'] = {
       }
       shownIn = true; awaySince = 0;
       hide(false);
+      const ctl = data.control;
+      if (callButtons) { renderCallButtons(s, ctl, force); return; }
       const live = !!share?.active;
       const quiet = { ...s, members: s.members.map(({ speaking, ...m }) => m), notifications: null };
       const key = JSON.stringify([quiet, data.control, data.share, data.shareState, data.chatTab, data.chatUnread, busy, live, share?.name, shareBusy]);
       if (!force && key === lastKey) { for (const m of s.members) rings.get(m.id)?.classList.toggle('speaking', !!m.speaking); return; }
       lastKey = key;
       rings.clear();
-      const ctl = data.control;
-      const here = s.channels.find((c) => c.id === s.channelId);
-      const av = (m) => dcIco(m.avatar && dcImg('user', m.id, m.avatar), m.name, 'dcb-av');
-      const chips = s.members.map((m) => h('span', 'dcb-chip' + (m.speaking ? ' speaking' : ''), av(m), h('span', null, m.name)));
-      const stack = s.members.slice(0, 5).map((m) => { const a = av(m); if (m.speaking) a.classList.add('speaking'); return a; });
-      // one ring entry per member: the chip (names shown) or the stacked avatar, whichever the size shows
-      s.members.forEach((m, i) => rings.set(m.id, { classList: { toggle: (c, v) => { chips[i].classList.toggle(c, v); stack[i]?.classList.toggle(c, v); } } }));
       const btn = (kind) => {
         const { on, ic, label } = dcCall(kind, s);
         const b = labelled(h('button', `dcb-btn ${kind}` + (on ? ' on' : '') + (busy === kind ? ' busy' : ''), icon(ic), h('span', 'dcb-l', label)), label);
         if (ctl && !busy) b.addEventListener('click', () => act(kind)); else b.disabled = true;
         return b;
       };
+      const here = s.channels.find((c) => c.id === s.channelId);
+      const av = (m) => dcIco(m.avatar && dcImg('user', m.id, m.avatar), m.name, 'dcb-av');
+      const chips = s.members.map((m) => h('span', 'dcb-chip' + (m.speaking ? ' speaking' : ''), av(m), h('span', null, m.name)));
+      const stack = s.members.slice(0, 5).map((m) => { const a = av(m); if (m.speaking) a.classList.add('speaking'); return a; });
+      // one ring entry per member: the chip (names shown) or the stacked avatar, whichever the size shows
+      s.members.forEach((m, i) => rings.set(m.id, { classList: { toggle: (c, v) => { chips[i].classList.toggle(c, v); stack[i]?.classList.toggle(c, v); } } }));
       let screen = null;
       if (live) {
         screen = labelled(h('button', 'dcb-btn share live' + (shareBusy ? ' busy' : ''), icon('screen-share-off'), h('span', 'dcb-l', t('w.discord.shareStop'))), t('w.discord.shareStop'));
@@ -844,12 +990,15 @@ W['discord-bar'] = {
         chatB.addEventListener('click', () => { haptic(); dcOpen('chat'); });
       }
       const btns = [btn('mute'), btn('deafen'), screen, chatB, btn('leave')].filter(Boolean);
+      // a member list scrolled by hand (tall bars) stays where it was when someone joins or leaves
+      const scrolled = box.querySelector('.dcb-chips')?.scrollTop || 0;
       box.replaceChildren(h('div', 'dcb' + (live ? ' live' : ''),
         h('div', 'dcb-info',
           h('div', 'dcb-head', icon('volume-2', 'dcb-vi'), h('b', 'dcb-name', s.channelName || ''), live ? h('span', 'dcb-badge', t('w.discord.live')) : null, here?.guild ? h('span', 'dcb-guild', here.guild) : null),
           h('div', 'dcb-chips', ...chips),
           h('div', 'dcb-stack', ...stack, s.members.length > 5 ? h('span', 'dcb-av dcb-more', '+' + (s.members.length - 5)) : null)),
         h('div', 'dcb-btns n' + btns.length, ...btns)));
+      if (scrolled) { const list = box.querySelector('.dcb-chips'); if (list) list.scrollTop = scrolled; }
     };
     const visible = () => dcVisible(box, page);
     let next = 0, asking = false, shown = false;
@@ -870,7 +1019,7 @@ W['discord-bar'] = {
       loadShare().then(() => render());
     };
     // 'fast' also counts down the grace period before hiding
-    return { update: (kind) => { if (destroyed) return; poll(); pollShare(); if (kind !== 'fast' || awaySince) render(); }, destroy: () => { destroyed = true; } };
+    return { update: (kind) => { if (destroyed) return; poll(); if (!callButtons) pollShare(); if (kind !== 'fast' || awaySince) render(); }, destroy: () => { destroyed = true; } };
   },
 };
 
@@ -2347,7 +2496,8 @@ W.quotaring = {
   create(box, { o }) {
     const prov = o.provider || 'claude', idx = Number(o.limit) || 0;
     const st = Q_STYLE[String(prov).split('@')[0]] || { color: '#94a3b8', logo: '●' };
-    box.style.setProperty('--q', document.body.dataset.theme === 'white' ? st.light || 'var(--muted)' : st.color);
+    const paint = () => box.style.setProperty('--q', document.body.dataset.theme === 'white' ? st.light || 'var(--muted)' : st.color);
+    paint();
     const dial = dialEl(), label = h('div', 'g-label'), sub = h('div', 'g-sub');
     box.append(dial, label, sub);
     let last = 0;
@@ -2359,10 +2509,10 @@ W.quotaring = {
       dial.style.setProperty('--qc', l.percent >= 95 ? 'var(--err)' : l.percent >= 80 ? 'var(--warn)' : 'var(--q)');
       dial.set(l.percent, Math.round(l.percent), '%', pace?.elapsed);
       label.textContent = `${st.logo} ${p.name} · ${quotaText(l.label)}`;
-      sub.textContent = fmtReset(l.resetsAt); // clock time in the phone's zone and language, then the time left
+      sub.textContent = fmtReset(l.resetsAt) || quotaText(l.resetDescription) || ''; // clock time in the phone's zone and language, then the time left
       sub.className = 'g-sub ' + (pace?.cls === 'over' ? 'hot' : '');
     };
-    return { update(kind) { if (kind === 'tick' && Date.now() - last < 30_000) return; last = Date.now(); render(); } };
+    return { theme: paint, update(kind) { if (kind === 'tick' && Date.now() - last < 30_000) return; last = Date.now(); render(); } };
   },
 };
 
@@ -2413,7 +2563,7 @@ W.volume = {
 
 // The agent's automation rules: which hold right now, and a button to pause them all for an hour.
 const RULE_WHEN = { 'session-waiting': '✳️', 'session-busy': '⚙️', 'media-playing': '🎵', 'process-running': '🪟', 'mic-in-use': '🎙️', 'camera-in-use': '📷',
-  'obs-live': '🔴', 'calendar-event': '📆', 'calendar-soon': '⏰', 'cpu-above': '🔥', 'cpu-temp-above': '🌡️', 'phone-battery-temp-above': '🌡️', idle: '🌙', time: '🕙', push: '📡', 'quota-above': '🎯', 'review-requested': '👀',
+  'obs-live': '🔴', 'calendar-event': '📆', 'calendar-soon': '⏰', 'cpu-above': '🔥', 'cpu-temp-above': '🌡️', 'phone-battery-temp-above': '🌡️', 'phone-battery-below': '🪫', 'phone-battery-above': '🔋', idle: '🌙', time: '🕙', push: '📡', 'quota-above': '🎯', 'review-requested': '👀',
   'ci-failed': '❌', 'battery-low': '🔋', 'ping-high': '📶', always: '📅' };
 W.rules = {
   needs: ['state'],
@@ -2536,6 +2686,7 @@ W.gpu = {
     };
     const heat = (t, max) => (t >= max - 5 ? '#ef4444' : t >= max - 15 ? '#f59e0b' : '#f97316');
     return {
+      theme() { box.style.setProperty('--c', cssVar('--gpu')); },
       update() {
         const g = gpusOf(D.state)[idx];
         if (!g) {
@@ -2550,14 +2701,22 @@ W.gpu = {
         name.textContent = shortGpu(g.name);
         name.title = g.name;
 
+        const mem = gpuMem(g);
+        const shared = !g.integrated && g.sharedTotal && g.sharedUsed != null;
         const temps = [g.temp != null ? `${Math.round(g.temp)}°C` : null, g.hotSpot != null ? tpv('hot spot {n}°', { n: Math.round(g.hotSpot) }) : null,
-          g.memTemp != null ? tpv('memory {n}°', { n: Math.round(g.memTemp) }) : null].filter(Boolean).join(' · ');
-        big.replaceChildren(h('b', null, g.util != null ? String(Math.round(g.util)) : '—'), h('small', null, tp('% load')), h('span', 'gd-temp', temps));
+          g.memTemp != null ? tpv('memory {n}°', { n: Math.round(g.memTemp) }) : null].filter(Boolean);
+        // A short card only shows the first meter. Keep watts next to the temperature when memory takes that slot.
+        const watts = (mem || shared) && g.power != null ? `${Math.round(g.power)} ${tp('W')}` : null;
+        const summary = [temps[0], watts].filter(Boolean);
+        const readings = values => values.map(t => h('span', null, t));
+        big.replaceChildren(h('b', null, g.util != null ? String(Math.round(g.util)) : '—'),
+          h('small', 'gd-full', tp('% load')), h('small', 'gd-compact', '%'),
+          h('span', 'gd-temp gd-full', readings(temps)),
+          h('span', 'gd-temp gd-compact', g.temp != null ? summary.join(' · ') : readings(summary)));
 
         const list = [];
-        const mem = gpuMem(g);
         if (mem) list.push(meter(tp(mem.label === 'VRAM' ? 'VRAM' : 'GPU memory'), `${r1(mem.used)} / ${Math.round(mem.total)} ${tp('GB')}`, (mem.used / mem.total) * 100));
-        if (!g.integrated && g.sharedTotal && g.sharedUsed != null) list.push(meter(tp('Shared memory'), `${r1(g.sharedUsed)} ${tp('GB')}`, (g.sharedUsed / g.sharedTotal) * 100, '#64748b'));
+        if (shared) list.push(meter(tp('Shared memory'), `${r1(g.sharedUsed)} ${tp('GB')}`, (g.sharedUsed / g.sharedTotal) * 100, '#64748b'));
         if (g.power != null) {
           list.push(meter(tp('Power'), g.powerLimit ? `${Math.round(g.power)} / ${Math.round(g.powerLimit)} ${tp("W")}` : `${Math.round(g.power)} ${tp("W")}`,
             g.powerLimit ? (g.power / g.powerLimit) * 100 : g.powerPct, '#facc15'));

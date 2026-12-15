@@ -53,3 +53,11 @@ The figures are as fresh as the last *Sync from server* in the ERP (*Hosting ›
 
 The **a value is pushed** rule condition works with the keys `nandi` and `nandi_whm` too (for example, a notification when the status
 changes). Such a rule also keeps that key being read when no widget shows it.
+
+## Updates
+
+This copy of PhoneBox has NANDI AI; the original project's releases don't. So its updates come only from its own
+repository, `masterdevrishi/phonebox`, which has no release yet: the **Updates** card finds nothing to install, and
+the agent never replaces itself with a release without NANDI AI. A saved `updates.repo` of `ersinkoc/phonebox` is
+moved to this copy's repository. To take a newer PhoneBox, merge the original project's release into this copy and
+run `scripts/install.ps1` again.

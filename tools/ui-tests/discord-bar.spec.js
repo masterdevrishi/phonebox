@@ -31,6 +31,170 @@ test('the bar shows the channel, who is there and its buttons, and mutes', async
   expect(errors).toEqual([]);
 });
 
+test('a tall six-column Discord bar shows member names alongside avatars', async ({ page }) => {
+  await show(page, [bar('b', 0, 0, 6, 6)]);
+  const b = page.locator('.w-discord-bar');
+  await expect(b.locator('.dcb-chip', { hasText: 'Ada' })).toBeVisible();
+  await expect(b.locator('.dcb-stack')).toBeHidden();
+});
+
+test('Discord blue stays the default and theme and custom backgrounds follow tile fill', async ({ page }) => {
+  const options = { backgroundMode: 'custom', backgroundColor: '#4d2c56' };
+  const appearance = { useGlobalFill: false, widgetFill: 38 };
+  const clear = { ...appearance, widgetFill: 0 };
+  await show(page, [
+    { ...bar('legacy', 0, 0, 12, 1), appearance: clear },
+    { ...bar('tint', 0, 1, 12, 1, options), appearance },
+    { ...bar('clear', 0, 2, 12, 1, options), appearance: clear },
+    { ...bar('theme', 0, 3, 12, 1, { backgroundMode: 'theme' }), appearance: clear },
+  ]);
+  const bars = page.locator('.w-discord-bar');
+  await expect(bars.nth(0)).toHaveCSS('background-color', 'rgb(88, 101, 242)');
+  await expect(bars.nth(1)).toHaveCSS('background-color', 'rgba(77, 44, 86, 0.38)');
+  await expect(bars.nth(2)).toHaveCSS('background-color', 'rgba(77, 44, 86, 0)');
+  await expect(bars.nth(3)).toHaveCSS('background-color', /^rgba\(\d+, \d+, \d+, 0\)$/);
+});
+
+test('a custom colour shows on every tile surface, not the surface\'s own background', async ({ page }) => {
+  const options = { backgroundMode: 'custom', backgroundColor: '#4d2c56' };
+  const styles = ['cards', 'seamless', 'flat'];
+  await show(page, styles.map((style, i) => ({ ...bar('s' + i, 0, i, 12, 1, options), appearance: { useGlobalFill: false, widgetFill: 100, style } })));
+  const bars = page.locator('.w-discord-bar');
+  await expect(bars).toHaveCount(styles.length);
+  for (let i = 0; i < styles.length; i++) {
+    await expect(bars.nth(i)).toHaveAttribute('data-widget-surface', styles[i]);
+    await expect(bars.nth(i)).toHaveCSS('background-color', 'rgb(77, 44, 86)');
+  }
+});
+
+test('on the white theme a Theme tile bar draws its buttons in the theme\'s colours', async ({ page }) => {
+  await page.goto('/panel/');
+  await page.evaluate((widgets) => {
+    localStorage.clear();
+    localStorage.setItem('pb-demo-config', JSON.stringify({ night: { enabled: false }, rules: [], shortcuts: [], display: { theme: 'white' },
+      discord: { screenShare: true, chat: true }, pages: [{ id: 'home', title: 'Home', enabled: true, widgets }] }));
+  }, [bar('b', 0, 0, 12, 1, { backgroundMode: 'theme' })]);
+  await page.reload();
+  await expect(page.locator('body')).toHaveAttribute('data-theme', 'white');
+  const mute = page.locator('.w-discord-bar .dcb-btn.mute');
+  await expect(mute).toBeVisible();
+  const ratio = await mute.evaluate((el) => {
+    const rgb = (c) => c.match(/[\d.]+/g).map(Number);
+    const lum = ([r, g, b]) => [r, g, b].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
+      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const cs = getComputedStyle(el);
+    const [r, g, b, a = 1] = rgb(cs.backgroundColor);
+    const under = 255; // the white theme's tile
+    const bg = [r, g, b].map((v) => v * a + under * (1 - a));
+    const [l1, l2] = [lum(rgb(cs.color)), lum(bg)].sort((x, y) => y - x);
+    return (l1 + 0.05) / (l2 + 0.05);
+  });
+  expect(ratio).toBeGreaterThanOrEqual(4.5);
+});
+
+async function themed(page, theme, widgets) {
+  await page.goto('/panel/');
+  await page.evaluate(({ widgets, theme }) => {
+    localStorage.clear();
+    localStorage.setItem('pb-demo-config', JSON.stringify({ night: { enabled: false }, rules: [], shortcuts: [], display: { theme },
+      discord: { screenShare: true, chat: true }, pages: [{ id: 'home', title: 'Home', enabled: true, widgets }] }));
+  }, { widgets, theme });
+  await page.reload();
+  await expect(page.locator('body')).toHaveAttribute('data-theme', theme);
+}
+
+test('on the white theme a dark custom colour gets light text', async ({ page }) => {
+  await themed(page, 'white', [bar('b', 0, 0, 12, 1, { backgroundMode: 'custom', backgroundColor: '#20232b' })]);
+  const b = page.locator('.w-discord-bar');
+  await expect(b.locator('.dcb-name')).toHaveText('Game night');
+  await expect(b).toHaveAttribute('data-discord-bar-ink', 'light');
+  await expect(b.locator('.dcb-name')).toHaveCSS('color', 'rgb(255, 255, 255)');
+});
+
+test('on the white theme a custom colour that is not behind the text keeps the theme\'s text colour', async ({ page }) => {
+  const options = { backgroundMode: 'custom', backgroundColor: '#20232b' };
+  await themed(page, 'white', [
+    { ...bar('clear', 0, 0, 12, 1, options), appearance: { useGlobalFill: false, widgetFill: 0 } },
+    { ...bar('bare', 0, 1, 12, 1, options), appearance: { useGlobalFill: false, widgetFill: 100, style: 'borderless' } },
+  ]);
+  const bars = page.locator('.w-discord-bar');
+  await expect(bars.nth(1).locator('.dcb-name')).toHaveText('Game night');
+  for (let i = 0; i < 2; i++) {
+    await expect(bars.nth(i)).not.toHaveAttribute('data-discord-bar-ink', /./);
+    await expect(bars.nth(i).locator('.dcb-name')).not.toHaveCSS('color', 'rgb(255, 255, 255)');
+  }
+});
+
+test('Discord blue and Theme keep their background on the tile surfaces, and a custom colour on Neumorphism', async ({ page }) => {
+  await show(page, [
+    { ...bar('blue', 0, 0, 12, 1), appearance: { useGlobalFill: false, widgetFill: 100, style: 'cards' } },
+    { ...bar('blue2', 0, 1, 12, 1), appearance: { useGlobalFill: false, widgetFill: 100, style: 'flat' } },
+  ]);
+  const bars = page.locator('.w-discord-bar');
+  await expect(bars.nth(0)).toHaveCSS('background-color', 'rgb(88, 101, 242)');
+  await expect(bars.nth(1)).toHaveCSS('background-color', 'rgb(88, 101, 242)');
+  await themed(page, 'neumorphism', [
+    { ...bar('n', 0, 0, 12, 1, { backgroundMode: 'custom', backgroundColor: '#4d2c56' }), appearance: { useGlobalFill: false, widgetFill: 100, style: 'flat' } },
+  ]);
+  await expect(page.locator('.w-discord-bar')).toHaveCSS('background-color', 'rgb(77, 44, 86)');
+});
+
+test('changing the background of a mounted Discord bar removes its old tint', async ({ page }) => {
+  await show(page, [bar('b', 0, 0, 12, 1)]);
+  const result = await page.evaluate(async () => {
+    const { W } = await import('/panel/registry.js');
+    const box = document.createElement('div');
+    box.className = 'w w-discord-bar card';
+    document.body.append(box);
+    const o = { backgroundMode: 'custom', autoHide: false };
+    const instance = W['discord-bar'].create(box, { o, page: {} });
+    function snapshot() {
+      return {
+        mode: box.dataset.discordBarBackground,
+        tint: box.style.getPropertyValue('--discord-bar-bg-rgb'),
+        colour: getComputedStyle(box).backgroundColor,
+      };
+    }
+    try {
+      const custom = snapshot();
+      o.backgroundMode = 'theme';
+      instance.update('tick');
+      const theme = snapshot();
+      o.backgroundMode = 'discord';
+      instance.update('tick');
+      return { custom, theme, discord: snapshot() };
+    } finally {
+      instance.destroy();
+      box.remove();
+    }
+  });
+  expect(result.custom).toMatchObject({ mode: 'custom', tint: '32, 35, 43' });
+  expect(result.theme).toMatchObject({ mode: 'theme', tint: '' });
+  expect(result.theme.colour).not.toBe(result.custom.colour);
+  expect(result.discord).toEqual({ mode: undefined, tint: '', colour: 'rgb(88, 101, 242)' });
+});
+
+test('the Russian Discord bar inspector shows the colour picker only in custom mode', async ({ page }) => {
+  await show(page, [bar('b', 0, 0, 12, 1)]);
+  await page.evaluate(() => {
+    const config = JSON.parse(localStorage.getItem('pb-demo-config'));
+    config.display = { ...config.display, language: 'ru' };
+    localStorage.setItem('pb-demo-config', JSON.stringify(config));
+  });
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.goto('/settings/#pages');
+  await page.locator('.wb').first().click();
+  const mode = page.locator('.field').filter({ hasText: 'Фон панели Discord' }).locator('select');
+  const colour = page.locator('.field').filter({ hasText: 'Цвет фона плитки' }).locator('input[type=color]');
+  await expect(mode).toHaveValue('discord');
+  await expect(mode.locator('option')).toHaveText(['Фирменный цвет Discord', 'Фон плитки из темы', 'Свой цвет']);
+  await expect(colour).toHaveCount(0);
+  await mode.selectOption('custom');
+  await expect(colour).toHaveValue('#20232b');
+  await mode.selectOption('theme');
+  await expect(colour).toHaveCount(0);
+});
+
 test('outside a channel the bar hides after a short wait and the widget below takes its row', async ({ page }) => {
   await show(page, [bar('b', 0, 0, 12, 1), note('below', 0, 1, 12, 5)], { discord: { allowControl: true } });
   const b = page.locator('.w-discord-bar');
@@ -162,6 +326,90 @@ test('at the smallest size Mic and Leave fit inside the bar', async ({ page }) =
   }
 });
 
+test.describe('large Discord call buttons', () => {
+  test.use({ hasTouch: true });
+
+  test('fit the smallest bar and reflect mute and deafen after a tap', async ({ page }, testInfo) => {
+    const box = page.locator('.w-discord-bar');
+    const mic = box.getByRole('button', { name: 'Mic', exact: true });
+    const sound = box.getByRole('button', { name: 'Sound', exact: true });
+    await show(page, [bar('b', 0, 0, 2, 1, { callButtons: true }), note('rest', 2, 0, 10, 6)]);
+    await expect(box.getByRole('button')).toHaveCount(2);
+    const bounds = await box.boundingBox();
+    for (const button of [mic, sound]) {
+      await expect(button).toBeVisible();
+      await expect(button).toBeEnabled();
+      await expect(button).toHaveAttribute('aria-pressed', 'false');
+      const target = await button.boundingBox();
+      expect(target.width).toBeGreaterThanOrEqual(44);
+      expect(target.height).toBeGreaterThanOrEqual(44);
+      expect(target.x).toBeGreaterThanOrEqual(bounds.x);
+      expect(target.y).toBeGreaterThanOrEqual(bounds.y);
+      expect(target.x + target.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+      expect(target.y + target.height).toBeLessThanOrEqual(bounds.y + bounds.height);
+    }
+    await box.screenshot({ path: testInfo.outputPath('discord-call-buttons-small.png'), animations: 'disabled' });
+
+    await mic.tap();
+    await expect(mic).toHaveAttribute('aria-pressed', 'true');
+    await expect(sound).toHaveAttribute('aria-pressed', 'false');
+    await mic.tap();
+    await expect(mic).toHaveAttribute('aria-pressed', 'false');
+    await sound.tap();
+    await expect(sound).toHaveAttribute('aria-pressed', 'true');
+    await expect(mic).toHaveAttribute('aria-pressed', 'true');
+    await sound.tap();
+    await expect(sound).toHaveAttribute('aria-pressed', 'false');
+    await expect(mic).toHaveAttribute('aria-pressed', 'false');
+
+    await show(page, [bar('b', 0, 0, 8, 3, { callButtons: true })]);
+    await expect(mic.getByText('Mic', { exact: true })).toBeVisible();
+    await expect(sound.getByText('Sound', { exact: true })).toBeVisible();
+    await sound.tap();
+    await expect(sound.getByText('Sound off')).toBeVisible();
+    await expect(sound).toBeEnabled();
+    await box.screenshot({ path: testInfo.outputPath('discord-call-buttons-large.png'), animations: 'disabled' });
+  });
+
+  for (const allowControl of [false, true]) {
+    test('both layouts follow global control when widget Control is off (global ' + (allowControl ? 'on' : 'off') + ')', async ({ page }) => {
+      await show(page, [
+        bar('full', 0, 0, 12, 2, { control: false }),
+        bar('large', 0, 2, 12, 2, { callButtons: true, control: false }),
+      ], {
+        discord: { allowControl },
+      });
+      await page.evaluate(() => {
+        const fetch = window.fetch;
+        window.voiceActions = [];
+        window.fetch = (input, init) => {
+          const action = String(input).match(/\/discord\/(mute|deafen)$/);
+          if (init?.method === 'POST' && action) window.voiceActions.push(action[1]);
+          return fetch(input, init);
+        };
+      });
+
+      const actions = [];
+      const voiceActions = () => page.evaluate(() => window.voiceActions);
+      for (const layout of ['.dcb', '.dcb-call-buttons']) {
+        for (const kind of ['mute', 'deafen']) {
+          const button = page.locator(layout).locator('.dcb-btn.' + kind);
+          await expect(button).toBeVisible();
+          if (allowControl) {
+            await expect(button).toBeEnabled();
+            await button.tap();
+            actions.push(kind);
+            await expect.poll(voiceActions).toEqual(actions);
+          } else {
+            await expect(button).toBeDisabled();
+            await button.tap({ force: true });
+          }
+        }
+      }
+      expect(await voiceActions()).toEqual(actions);
+    });
+  }
+});
 test('rebuilt outside a channel, the bar stays hidden: the widgets around it do not jump', async ({ page }) => {
   await show(page, [bar('b', 0, 0, 12, 1), note('below', 0, 1, 12, 5)]);
   const b = page.locator('.w-discord-bar');

@@ -41,6 +41,7 @@ test('settings: the photo background switch and dim are saved with the page', as
   await show(page, { pages: [PAGE(null)] });
   await page.setViewportSize({ width: 1280, height: 1000 });
   await page.goto('/settings/#pages');
+  await page.locator('#pageSettingsBtn').click(); // the photo background lives under Page settings
   const toggle = page.locator('#peHead input[type="checkbox"][aria-label="Photo background"]');
   const switchLabel = page.locator('#peHead label.check', { hasText: 'Photo background' });
   await expect(switchLabel).toBeVisible();
@@ -53,5 +54,5 @@ test('settings: the photo background switch and dim are saved with the page', as
   await page.locator('#save').click();
   await expect(page.locator('#save')).toBeDisabled();
   const saved = await page.evaluate(async () => (await (await fetch('/api/settings')).json()).pages[0].photoBg);
-  expect(saved).toEqual({ enabled: true, dim: 75 });
+  expect(saved).toEqual({ enabled: true, dim: 75, blur: 0, source: 'photos' });
 });

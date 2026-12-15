@@ -7,7 +7,32 @@ namespace PhoneBox.Agent;
 public sealed record PushItem(JsonElement Data, long At, long? ExpiresAt);
 
 /// <param name="Kind">notify | goto | back | refresh | reload | approval | approval-done | push</param>
-public sealed record PanelEvent(long Seq, string Kind, JsonElement? Data, long At);
+public sealed record PanelEvent(long Seq, string Kind, JsonElement? Data, long At)
+{
+    /// <summary>
+    /// Whether the phone that sent <paramref name="device"/> (X-PhoneBox-Device) gets this event. A page switch can name
+    /// the phones it is for (Open on phone in the settings, #1320); every other event, and a switch without that list,
+    /// goes to every phone.
+    /// </summary>
+    public bool Reaches(string? device)
+    {
+        if (Kind != "goto" || Data is not { ValueKind: JsonValueKind.Object } d
+            || !d.TryGetProperty("devices", out var ids) || ids.ValueKind != JsonValueKind.Array) return true;
+        if (string.IsNullOrEmpty(device)) return false;
+        foreach (var id in ids.EnumerateArray())
+            if (id.ValueKind == JsonValueKind.String && id.GetString() == device) return true;
+        return false;
+    }
+
+    /// <summary>The device ids of a ?device= list that look like the ones phones send (letters and digits, up to 32),
+    /// without repeats; null when none is left, so the event goes to every phone.</summary>
+    public static string[]? DeviceIds(IEnumerable<string?> values)
+    {
+        var ids = values.Where(v => !string.IsNullOrEmpty(v) && v.Length <= 32 && v.All(char.IsAsciiLetterOrDigit))
+            .Select(v => v!).Distinct().Take(32).ToArray();
+        return ids.Length > 0 ? ids : null;
+    }
+}
 
 /// <summary>
 /// Data pushed into the agent from outside (scripts, CI, Home Assistant, cron jobs…) through the webhook API,
@@ -23,6 +48,30 @@ public sealed partial class PushStore : IDisposable
     /// </summary>
     public const int MaxDepth = 32;
     private const int MaxItems = 200;
+
+    /// <summary>
+    /// Removes the "source" property from a JSON object to prevent spoofing.
+    /// Any "source" property is removed at the /api/notify ingress so the computer marker cannot be forged by a webhook sender.
+    /// </summary>
+    public static JsonElement ScrubSource(JsonElement element)
+    {
+        if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty("source", out _))
+            return element.Clone();
+
+        // Build a new object without the source property
+        var newProps = element.EnumerateObject().Where(p => p.Name != "source").ToList();
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            foreach (var prop in newProps) prop.WriteTo(writer);
+            writer.WriteEndObject();
+        }
+        var doc = JsonDocument.Parse(stream.ToArray());
+        var result = doc.RootElement.Clone();
+        doc.Dispose();
+        return result;
+    }
     private const int MaxEvents = 50;
     private const int SaveDelayMs = 2000;
     private const int MaxSaveRetryMs = 30_000;

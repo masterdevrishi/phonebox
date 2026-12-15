@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace PhoneBox.Agent;
@@ -7,6 +6,11 @@ namespace PhoneBox.Agent;
 public sealed class ConsoleConfig
 {
     public List<ConsoleProfile> Profiles { get; set; } = [];
+    /// <summary>
+    /// Game mode (off by default): keys go out as hardware scan codes instead of virtual keys, for games that read raw
+    /// scan codes and ignore the other kind (#1647). Apps that read ordinary key events want the default.
+    /// </summary>
+    public bool GameMode { get; set; }
 }
 
 public sealed class ConsoleProfile
@@ -63,6 +67,13 @@ public sealed class AppConsole(ConfigStore config, ILogger<AppConsole> log)
     internal Func<FocusedApp?> Focused { get; set; } = FocusedNow;
     internal Func<nint> ForegroundWindow { get; set; } = ForegroundNow;
     internal Func<List<string>, bool> SendCombo { get; set; } = KeySender.SendCombo;
+    /// <summary>What sends a combo while game mode is on: scan codes on Windows (the only place the console runs).</summary>
+    internal Func<List<string>, bool> SendScanCombo { get; set; } =
+#if WINDOWS
+        combo => KeySender.SendCombo(combo, scanCodes: true);
+#else
+        KeySender.SendCombo;
+#endif
     internal bool AgentElevated { get; set; } = Environment.IsPrivilegedProcess;
 
     private readonly SemaphoreSlim _sending = new(1, 1);
@@ -135,7 +146,7 @@ public sealed class AppConsole(ConfigStore config, ILogger<AppConsole> log)
                     // the checks above take a moment: the same window must still be in front as the keys go out
                     if (app.Window != 0 && ForegroundWindow() != app.Window) return (409, "the focused app changed");
                     ct.ThrowIfCancellationRequested();
-                    if (!SendCombo(combo)) return (500, "Windows refused the key press");
+                    if (!(current.Console.GameMode ? SendScanCombo : SendCombo)(combo)) return (500, "Windows refused the key press");
                     if (combos.Count > 1 || times > 1) await Task.Delay(40, ct);
                 }
             return (200, null);
@@ -148,7 +159,7 @@ public sealed class AppConsole(ConfigStore config, ILogger<AppConsole> log)
         finally { _sending.Release(); }
     }
 
-    // MaxCombos: 20 presses x 5 dial clicks x 40 ms plus the 2 s queue wait stay well inside the phone's 20 s deadline
+    // MaxCombos: 20 presses x 5 dial clicks x 80 ms (a 40 ms hold, a 40 ms gap) plus the 2 s queue wait stay well inside the phone's 20 s deadline
     internal const int MaxApps = 300, MaxSpec = 200, MaxProfiles = 30, MaxCombos = 20;
 
     /// <summary>Checks a profile's key specs; null when they are all valid.</summary>
@@ -171,7 +182,7 @@ public sealed class AppConsole(ConfigStore config, ILogger<AppConsole> log)
     private static nint ForegroundNow()
     {
 #if WINDOWS
-        return GetForegroundWindow();
+        return FrontWindow.GetForegroundWindow();
 #else
         return 0;
 #endif
@@ -180,17 +191,7 @@ public sealed class AppConsole(ConfigStore config, ILogger<AppConsole> log)
     internal static FocusedApp? FocusedNow()
     {
 #if WINDOWS
-        var hwnd = GetForegroundWindow();
-        if (hwnd == 0) return null;
-        GetWindowThreadProcessId(hwnd, out var pid);
-        if (pid == 0) return null;
-        try
-        {
-            using var p = Process.GetProcessById((int)pid);
-            return new FocusedApp(p.ProcessName, Elevated(pid), hwnd);
-        }
-        catch (ArgumentException) { return null; } // gone
-        catch (InvalidOperationException) { return null; }
+        return FrontWindow.Current() is { } front ? new FocusedApp(front.Process, Elevated(front.Pid), front.Window) : null;
 #else
         return null;
 #endif
@@ -211,8 +212,6 @@ public sealed class AppConsole(ConfigStore config, ILogger<AppConsole> log)
         finally { CloseHandle(process); }
     }
 
-    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hwnd, out uint pid);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern nint OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint pid);
     [DllImport("advapi32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool OpenProcessToken(nint process, uint access, out nint token);
     [DllImport("advapi32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetTokenInformation(nint token, int infoClass, out int info, int length, out int returned);

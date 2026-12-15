@@ -13,7 +13,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "tr": {
     "strings": {
-      "s.updates.changelog": "Değişiklikleri gör",
+      "s.updates.changelog": "Değişiklik günlüğünü gör",
       "s.upd.changelogTitle": "Yenilikler",
       "s.upd.changelogLoading": "Sürüm notları yükleniyor…",
       "s.upd.changelogFailed": "Sürüm notları yüklenemedi.",
@@ -239,6 +239,16 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
       "s.upd.changelogFailed": "無法載入版本說明。",
       "s.upd.changelogNone": "沒有較新的版本。",
       "s.upd.changelogOlder": "更早的版本在 GitHub 上"
+    }
+  },
+  "fa": {
+    "strings": {
+      "s.updates.changelog": "مشاهده تغییرات نسخه",
+      "s.upd.changelogTitle": "تازه‌ها",
+      "s.upd.changelogLoading": "در حال بارگذاری یادداشت‌های انتشار…",
+      "s.upd.changelogFailed": "بارگذاری یادداشت‌های انتشار ممکن نشد.",
+      "s.upd.changelogNone": "نسخه جدیدتری موجود نیست.",
+      "s.upd.changelogOlder": "نسخه‌های قدیمی‌تر در GitHub هستند"
     }
   }
 }));
